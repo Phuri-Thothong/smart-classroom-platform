@@ -108,9 +108,11 @@ def monitor_node_health():
                 if latest_timestamp:
                     try:
                         if isinstance(latest_timestamp, str):
-                            tel_time = datetime.fromisoformat(latest_timestamp.replace("Z", ""))
+                            tel_time = datetime.fromisoformat(latest_timestamp.replace("Z", "+00:00"))
                         else:
-                            tel_time = latest_timestamp.replace(tzinfo=None)
+                            tel_time = latest_timestamp
+                        if tel_time.tzinfo is not None:
+                            tel_time = tel_time.astimezone(timezone.utc).replace(tzinfo=None)
                         diff_utc = abs((datetime.utcnow() - tel_time).total_seconds())
                         diff_local = abs((datetime.now() - tel_time).total_seconds())
                         if min(diff_utc, diff_local) <= timeout_threshold:
@@ -243,6 +245,7 @@ def on_message(client, userdata, msg):
                     db.add(SystemLog(source="SYSTEM", log_type="INFO", message=f"Node {device_id} reported from Gateway {new_gateway_id} with updated config."))
                 
                 db.commit()
+                mqtt_shared.node_last_seen[device_id] = datetime.utcnow()
                 node_online_states[device_id] = True
 
             elif topic.endswith("/telemetry"):
@@ -342,9 +345,11 @@ def on_message(client, userdata, msg):
                                 if latest_tel and latest_tel.timestamp:
                                     try:
                                         if isinstance(latest_tel.timestamp, str):
-                                            tel_time = datetime.fromisoformat(latest_tel.timestamp.replace("Z", ""))
+                                            tel_time = datetime.fromisoformat(latest_tel.timestamp.replace("Z", "+00:00"))
                                         else:
-                                            tel_time = latest_tel.timestamp.replace(tzinfo=None)
+                                            tel_time = latest_tel.timestamp
+                                        if tel_time.tzinfo is not None:
+                                            tel_time = tel_time.astimezone(timezone.utc).replace(tzinfo=None)
                                         diff_utc = abs((datetime.utcnow() - tel_time).total_seconds())
                                         diff_local = abs((datetime.now() - tel_time).total_seconds())
                                         if min(diff_utc, diff_local) <= t_timeout:
