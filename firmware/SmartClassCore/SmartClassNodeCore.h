@@ -9,6 +9,9 @@
 #if __has_include(<esp_idf_version.h>)
   #include <esp_idf_version.h>
 #endif
+#if __has_include(<esp_mac.h>)
+  #include <esp_mac.h>
+#endif
 #include "SmartClassProtocol.h"
 
 typedef void (*TelemetryFillCallback)(TelemetryPacket& pkt);
@@ -58,7 +61,7 @@ public:
     WiFi.disconnect();
 
     uint8_t mac[6];
-    WiFi.macAddress(mac);
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
     char macStr[7];
     sprintf(macStr, "%02X%02X%02X", mac[3], mac[4], mac[5]);
     _deviceId = String(idPrefix) + macStr;
