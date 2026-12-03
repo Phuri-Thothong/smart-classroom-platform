@@ -145,7 +145,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                   disabled={isVirtualNode}
                   className={`w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white ${isVirtualNode ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : ''}`}>
                   <option value="">Select Room...</option>
-                  {roomsList.map(r => <option key={r.room_id} value={r.room_id}>Room {r.room_name || r.room_id}</option>)}
+                  {roomsList.map(r => <option key={r.room_id} value={r.room_id}>{r.room_name || `Room ${r.room_id}`}</option>)}
                 </select>
               ) : (
                 <div className="flex items-center justify-between w-full border border-slate-200 rounded-md text-sm p-2.5 bg-slate-50 text-slate-600 font-medium">

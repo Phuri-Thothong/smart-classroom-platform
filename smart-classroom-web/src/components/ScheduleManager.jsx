@@ -256,7 +256,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
           >
             {roomsList.length === 0 && <option value="">No rooms available</option>}
             {roomsList.map(r => (
-              <option key={r.room_id} value={r.room_id}>Room {r.room_name || r.room_id}</option>
+              <option key={r.room_id} value={r.room_id}>{r.room_name || `Room ${r.room_id}`}</option>
             ))}
           </select>
         </div>
