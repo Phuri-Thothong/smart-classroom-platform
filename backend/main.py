@@ -459,8 +459,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/", tags=["Core"])
-def root(): return {"status": "running"}
+@app.api_route("/", methods=["GET", "HEAD"], tags=["Core"])
+def root():
+    return {"status": "running"}
 
 # --- Include Routers ---
 app.include_router(auth_router.router)
