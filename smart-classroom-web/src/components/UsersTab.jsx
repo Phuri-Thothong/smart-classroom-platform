@@ -167,27 +167,99 @@ export default function UsersTab() {
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-blue-100 text-blue-600">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-lg bg-blue-100 text-blue-600 shrink-0">
               <Users size={20} />
             </div>
-            <div>
-              <h3 className="text-lg font-bold text-slate-800">User Management</h3>
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold text-slate-800 truncate">User Management</h3>
               <p className="text-xs text-slate-500">Manage Admin and Viewer accounts for Smart Classroom Platform</p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors shrink-0"
           >
             <UserPlus size={16} />
             Add User
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {isLoading ? (
+            <div className="text-center py-10 text-sm text-slate-400">Loading users...</div>
+          ) : usersList.length === 0 ? (
+            <div className="text-center py-10 text-sm text-slate-400">No users found</div>
+          ) : (
+            usersList.map((u) => {
+              const isSelf = u.id === currentUser?.id;
+              const isAdminRole = u.role === 'admin';
+              return (
+                <div key={`m-user-${u.id}`} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 ${isAdminRole ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                        {(u.username || '?').slice(0, 2)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-sm text-slate-800 truncate">{u.full_name || u.username}</span>
+                          {isSelf && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-200 shrink-0">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-slate-400 font-mono block truncate">@{u.username}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(u)}
+                        className="p-1.5 text-slate-500 bg-slate-50 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                        title="Edit User"
+                      >
+                        <Edit3 size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(u)}
+                        disabled={isSelf}
+                        className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:text-red-600 hover:bg-red-50'}`}
+                        title={isSelf ? 'Cannot delete your own account' : 'Delete User'}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase ${isAdminRole ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
+                        {isAdminRole ? <Shield size={11} /> : <Eye size={11} />}
+                        {u.role}
+                      </span>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${u.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${u.is_active ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
+                        {u.is_active ? 'Active' : 'Disabled'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400">{formatCreatedAt(u.created_at)}</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table (>= md) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
@@ -211,7 +283,7 @@ export default function UsersTab() {
                     <tr key={u.id} className="hover:bg-slate-50 transition-colors">
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase ${isAdminRole ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 ${isAdminRole ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
                             {(u.username || '?').slice(0, 2)}
                           </div>
                           <div>
@@ -245,6 +317,7 @@ export default function UsersTab() {
                       <td className="p-4 text-right whitespace-nowrap">
                         <div className="flex justify-end gap-1">
                           <button
+                            type="button"
                             onClick={() => openEditModal(u)}
                             className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
                             title="Edit User"
@@ -252,6 +325,7 @@ export default function UsersTab() {
                             <Edit3 size={16} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => setDeleteTarget(u)}
                             disabled={isSelf}
                             className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 cursor-not-allowed' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'}`}
@@ -272,111 +346,118 @@ export default function UsersTab() {
 
       {/* Create / Edit User Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50">
-              <h3 className="font-semibold text-slate-800">
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden">
+            <div className="flex justify-between items-center gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50 shrink-0">
+              <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
                 {editingUser ? `Edit User: @${editingUser.username}` : 'Create New User'}
               </h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                aria-label="Close modal"
+                className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors shrink-0"
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              {formError && (
-                <div className="flex items-start gap-2 p-3 rounded-md bg-red-50 text-red-600 text-sm border border-red-100">
-                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                  <span>{formError}</span>
-                </div>
-              )}
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
+                {formError && (
+                  <div className="flex items-start gap-2 p-3 rounded-md bg-red-50 text-red-600 text-sm border border-red-100">
+                    <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                    <span>{formError}</span>
+                  </div>
+                )}
 
-              {!editingUser && (
+                {!editingUser && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Username</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={50}
+                      placeholder="e.g. viewer01"
+                      value={formData.username}
+                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                      className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
+                    />
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Username</label>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">Full Name</label>
                   <input
                     type="text"
-                    required
-                    minLength={3}
-                    maxLength={50}
-                    placeholder="e.g. viewer01"
-                    value={formData.username}
-                    onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                    placeholder="e.g. Lab Observer"
+                    value={formData.full_name}
+                    onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                     className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
-              )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Lab Observer"
-                  value={formData.full_name}
-                  onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                  className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">
-                  {editingUser ? 'New Password (leave blank to keep current)' : 'Password (min 6 characters)'}
-                </label>
-                <input
-                  type="password"
-                  required={!editingUser}
-                  minLength={6}
-                  maxLength={72}
-                  placeholder={editingUser ? '••••••••' : 'Enter password'}
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Role</label>
-                  <select
-                    value={formData.role}
-                    disabled={isEditingSelf}
-                    onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                    className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
-                  >
-                    <option value="viewer">Viewer (Read-Only)</option>
-                    <option value="admin">Admin (Full Access)</option>
-                  </select>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">
+                    {editingUser ? 'New Password (leave blank to keep current)' : 'Password (min 6 characters)'}
+                  </label>
+                  <input
+                    type="password"
+                    required={!editingUser}
+                    minLength={6}
+                    maxLength={72}
+                    placeholder={editingUser ? '••••••••' : 'Enter password'}
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
+                  />
                 </div>
 
-                {editingUser && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Account Status</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Role</label>
                     <select
-                      value={formData.is_active ? 'active' : 'disabled'}
+                      value={formData.role}
                       disabled={isEditingSelf}
-                      onChange={(e) => setFormData({ ...formData, is_active: e.target.value === 'active' })}
+                      onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                       className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
                     >
-                      <option value="active">Active</option>
-                      <option value="disabled">Disabled</option>
+                      <option value="viewer">Viewer (Read-Only)</option>
+                      <option value="admin">Admin (Full Access)</option>
                     </select>
                   </div>
-                )}
+
+                  {editingUser && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 mb-1">Account Status</label>
+                      <select
+                        value={formData.is_active ? 'active' : 'disabled'}
+                        disabled={isEditingSelf}
+                        onChange={(e) => setFormData({ ...formData, is_active: e.target.value === 'active' })}
+                        className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
+                      >
+                        <option value="active">Active</option>
+                        <option value="disabled">Disabled</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="pt-3 flex justify-end gap-2">
+              <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-100 bg-slate-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   disabled={isSaving}
-                  className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md"
+                  className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-md"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm disabled:opacity-50"
+                  className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm disabled:opacity-50"
                 >
                   {isSaving ? 'Saving...' : editingUser ? 'Save Changes' : 'Create User'}
                 </button>

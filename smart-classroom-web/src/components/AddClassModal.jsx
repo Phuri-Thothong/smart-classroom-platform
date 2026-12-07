@@ -109,58 +109,76 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50 shrink-0">
-          <h3 className="font-semibold text-slate-800">Add New Class</h3>
-          <button onClick={handleClose} className="text-slate-400 hover:text-slate-600 transition-colors">
+    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]">
+        <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50 shrink-0">
+          <h3 className="text-base sm:text-lg font-semibold text-slate-800">Add New Class</h3>
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Close modal"
+            className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors"
+          >
             <X size={20} />
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto flex-1">
-          <form id="addClassForm" onSubmit={handleSubmit} className="space-y-6">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
+          <form id="addClassForm" onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
             {errorMessages.length > 0 && (
               <div className="bg-red-50 text-red-600 p-3 rounded-md text-sm border border-red-100">
                 {errorMessages.map((msg, idx) => (
                   <div key={idx} className="flex items-start gap-2 mb-1 last:mb-0">
                     <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                    <span>{msg}</span>
+                    <span className="wrap-break-wordbreak-words">{msg}</span>
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-4 p-4 bg-slate-50 border border-slate-200 rounded-lg">
-              <div className="col-span-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg">
+              <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Room</label>
                 <select
                   className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-white border outline-none focus:ring-2 focus:ring-blue-100"
-                  value={activeRoomId} onChange={e => setRoomId(e.target.value)} required
+                  value={activeRoomId}
+                  onChange={e => setRoomId(e.target.value)}
+                  required
                 >
                   {roomsList.map(r => <option key={r.room_id} value={r.room_id}>{r.room_id}</option>)}
                 </select>
               </div>
-              <div className="col-span-1">
+              <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Subject Code</label>
-                <input type="text" placeholder="e.g. 240-371" required
+                <input
+                  type="text"
+                  placeholder="e.g. 240-371"
+                  required
                   className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-white border outline-none focus:ring-2 focus:ring-blue-100 uppercase"
-                  value={subjectCode} onChange={e => setSubjectCode(e.target.value.toUpperCase())} />
+                  value={subjectCode}
+                  onChange={e => setSubjectCode(e.target.value.toUpperCase())}
+                />
               </div>
-              <div className="col-span-1">
+              <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Subject Name</label>
-                <input type="text" placeholder="e.g. IOT SYSTEM" required
+                <input
+                  type="text"
+                  placeholder="e.g. IOT SYSTEM"
+                  required
                   className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-white border outline-none focus:ring-2 focus:ring-blue-100 uppercase"
-                  value={subjectName} onChange={e => setSubjectName(e.target.value.toUpperCase())} />
+                  value={subjectName}
+                  onChange={e => setSubjectName(e.target.value.toUpperCase())}
+                />
               </div>
             </div>
 
             <div>
-              <div className="flex justify-between items-center mb-3">
+              <div className="flex justify-between items-center mb-3 gap-2">
                 <label className="block text-sm font-medium text-slate-700">Class Schedules</label>
                 <button
-                  type="button" onClick={addScheduleRow}
-                  className="flex items-center text-xs font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 px-2 py-1 rounded transition-colors"
+                  type="button"
+                  onClick={addScheduleRow}
+                  className="flex items-center text-xs font-medium text-blue-600 hover:text-blue-700 bg-blue-50/70 hover:bg-blue-100 px-2.5 py-1.5 rounded-md transition-colors shrink-0"
                 >
                   <Plus size={14} className="mr-1" /> Add Time
                 </button>
@@ -168,34 +186,49 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
 
               <div className="space-y-3">
                 {schedules.map((schedule) => (
-                  <div key={schedule.id} className="flex items-center gap-3 p-3 border border-slate-200 rounded-lg bg-white relative group">
-                    <div className="w-1/3">
+                  <div
+                    key={schedule.id}
+                    className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 p-3 border border-slate-200 rounded-lg bg-white relative group"
+                  >
+                    <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">Day</label>
                       <select
-                        className="w-full border-slate-200 rounded-md text-sm p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
-                        value={schedule.day} onChange={e => updateSchedule(schedule.id, 'day', e.target.value)} required
+                        className="w-full border border-slate-200 rounded-md text-sm p-2 sm:p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
+                        value={schedule.day}
+                        onChange={e => updateSchedule(schedule.id, 'day', e.target.value)}
+                        required
                       >
                         {daysOptions.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
                       </select>
                     </div>
-                    <div className="w-1/3">
+                    <div>
                       <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">Start Time</label>
-                      <input type="time" required
-                        className="w-full border-slate-200 rounded-md text-sm p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
-                        value={schedule.start_time} onChange={e => updateSchedule(schedule.id, 'start_time', e.target.value)} />
+                      <input
+                        type="time"
+                        required
+                        className="w-full border border-slate-200 rounded-md text-sm p-2 sm:p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
+                        value={schedule.start_time}
+                        onChange={e => updateSchedule(schedule.id, 'start_time', e.target.value)}
+                      />
                     </div>
-                    <div className="w-1/3">
+                    <div>
                       <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">End Time</label>
-                      <input type="time" required
-                        className="w-full border-slate-200 rounded-md text-sm p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
-                        value={schedule.end_time} onChange={e => updateSchedule(schedule.id, 'end_time', e.target.value)} />
+                      <input
+                        type="time"
+                        required
+                        className="w-full border border-slate-200 rounded-md text-sm p-2 sm:p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
+                        value={schedule.end_time}
+                        onChange={e => updateSchedule(schedule.id, 'end_time', e.target.value)}
+                      />
                     </div>
 
                     {schedules.length > 1 && (
                       <button
-                        type="button" onClick={() => removeScheduleRow(schedule.id)}
-                        className="absolute -right-2 -top-2 bg-red-100 text-red-600 p-1.5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-red-200 transition-all shadow-sm"
+                        type="button"
+                        onClick={() => removeScheduleRow(schedule.id)}
+                        className="absolute -right-2 -top-2 bg-red-100 text-red-600 p-1.5 rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-200 transition-all shadow-sm"
                         title="Remove time"
+                        aria-label="Remove schedule row"
                       >
                         <Trash2 size={12} />
                       </button>
@@ -204,13 +237,24 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                 ))}
               </div>
             </div>
-
           </form>
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 shrink-0 flex justify-end gap-3">
-          <button type="button" onClick={handleClose} disabled={isSaving} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-200 rounded-md transition-colors disabled:opacity-50">Cancel</button>
-          <button type="submit" form="addClassForm" disabled={isSaving} className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors flex items-center disabled:opacity-50">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-100 bg-slate-50 shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={isSaving}
+            className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="addClassForm"
+            disabled={isSaving}
+            className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors flex items-center justify-center disabled:opacity-50"
+          >
             {isSaving ? 'Saving...' : 'Save Class'}
           </button>
         </div>

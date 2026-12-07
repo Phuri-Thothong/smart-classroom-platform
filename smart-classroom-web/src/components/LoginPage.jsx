@@ -24,17 +24,17 @@ export default function LoginPage() {
   const displayError = error || authNotice;
 
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="bg-slate-800 px-8 py-7 text-center">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white shadow-lg mb-3">
-            <Zap size={28} />
+    <div className="min-h-dvh bg-slate-900 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+        <div className="bg-slate-800 px-6 py-5 sm:px-8 sm:py-7 text-center">
+          <div className="inline-flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-600 text-white shadow-lg mb-2.5 sm:mb-3">
+            <Zap size={26} />
           </div>
-          <h1 className="text-xl font-bold text-white">Smart Classroom Platform</h1>
+          <h1 className="text-lg sm:text-xl font-bold text-white">Smart Classroom Platform</h1>
           <p className="text-xs text-slate-400 mt-1">Sign in to access IoT monitoring and controls</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-8 space-y-5">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-8 space-y-4 sm:space-y-5">
           {displayError && (
             <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
               <AlertCircle size={17} className="shrink-0 mt-0.5" />
@@ -78,6 +78,7 @@ export default function LoginPage() {
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword(prev => !prev)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 tabIndex={-1}

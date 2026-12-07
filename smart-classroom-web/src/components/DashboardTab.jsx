@@ -660,7 +660,7 @@ export default function DashboardTab({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:h-120">
 
         {/* LEFT: Device Management */}
-        <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col max-h-[540px] lg:max-h-none lg:h-120">
+        <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col max-h-135 lg:max-h-none lg:h-120">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h3 className="text-base sm:text-lg font-semibold text-slate-800">Device Management</h3>
@@ -959,7 +959,7 @@ export default function DashboardTab({
                         [{log.source}]
                       </span>
                     </div>
-                    <div className="text-slate-300 break-words leading-relaxed">{log.msg}</div>
+                    <div className="text-slate-300 wrap-break-words leading-relaxed">{log.msg}</div>
                   </div>
                 ))
               )}

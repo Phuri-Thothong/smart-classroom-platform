@@ -141,18 +141,19 @@ export default function RuleManager({ devices }) {
   };
 
   return (
-    <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mt-6">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-          <div className="bg-emerald-600 p-1.5 rounded-lg text-white shadow-sm">
-            <Activity size={20} />
+    <div className="bg-white p-4 sm:p-6 rounded-xl shadow-sm border border-slate-200 mt-4 sm:mt-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 sm:mb-6">
+        <h2 className="text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
+          <div className="bg-emerald-600 p-1.5 rounded-lg text-white shadow-sm shrink-0">
+            <Activity size={18} />
           </div>
           Event-Driven Rules
         </h2>
         {isAdmin && (
           <button
+            type="button"
             onClick={() => setIsAdding(!isAdding)}
-            className={`px-4 py-2 rounded-md text-sm font-medium shadow-sm transition-colors flex items-center gap-2 ${
+            className={`w-full sm:w-auto px-4 py-2 rounded-md text-sm font-medium shadow-sm transition-colors flex items-center justify-center gap-2 ${
               isAdding
                 ? 'bg-slate-200 hover:bg-slate-300 text-slate-700'
                 : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -165,44 +166,63 @@ export default function RuleManager({ devices }) {
       </div>
 
       {isAdmin && isAdding && (
-        <form onSubmit={handleSaveRule} className="bg-slate-50 p-5 rounded-lg border border-slate-200 mb-6 space-y-4">
-          <h3 className="font-semibold text-slate-700 mb-2 flex items-center gap-2">
-            <Settings size={16} className="text-slate-400" />
+        <form onSubmit={handleSaveRule} className="bg-slate-50 p-4 sm:p-5 rounded-lg border border-slate-200 mb-6 space-y-4">
+          <h3 className="text-sm sm:text-base font-semibold text-slate-700 flex items-center gap-2">
+            <Settings size={16} className="text-slate-400 shrink-0" />
             New Automation Rule
           </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Rule Name</label>
-              <input type="text" required placeholder="e.g. Turn on AC when person detected"
-                className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200"
-                value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
+              <input
+                type="text"
+                required
+                placeholder="e.g. Turn on AC when person detected"
+                className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-emerald-200"
+                value={formData.name}
+                onChange={e => setFormData({ ...formData, name: e.target.value })}
+              />
             </div>
           </div>
 
-          <div className="flex items-end gap-3 flex-wrap">
-            <div className="flex-1 min-w-50">
+          {/* IF Condition Block */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-2 lg:col-span-4">
               <label className="block text-xs font-medium text-slate-500 mb-1">IF (Trigger Device)</label>
-              <select required className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white"
-                value={formData.sensor_node_id} onChange={handleSensorChange}>
+              <select
+                required
+                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white"
+                value={formData.sensor_node_id}
+                onChange={handleSensorChange}
+              >
                 <option value="">Select Trigger...</option>
                 {triggerNodes.map(s => <option key={s.node_id} value={s.node_id}>{s.device_name || s.node_id} ({s.device_type})</option>)}
               </select>
             </div>
 
-            <div className="w-40">
+            <div className="sm:col-span-2 lg:col-span-3">
               <label className="block text-xs font-medium text-slate-500 mb-1">Key</label>
-              <select disabled={!hasSelectedSensor} className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                value={formData.sensor_key} onChange={e => setFormData({ ...formData, sensor_key: e.target.value })}>
+              <select
+                disabled={!hasSelectedSensor}
+                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                value={formData.sensor_key}
+                onChange={e => setFormData({ ...formData, sensor_key: e.target.value })}
+              >
                 {!selectedSensorType && <option value="">Select Device First</option>}
                 {selectedSensorType === 'occupancy' && <option value="occupancy">Occupancy (Person)</option>}
                 {selectedSensorType === 'energy_node' && <option value="power_usage_watts">Power (Watts)</option>}
               </select>
             </div>
 
-            <div className="w-20">
-              <label className="block text-xs font-medium text-slate-500 mb-1">OP</label>
-              <select disabled={!hasSelectedSensor} className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                value={formData.condition_operator} onChange={e => setFormData({ ...formData, condition_operator: e.target.value })}>
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-500 mb-1">Operator</label>
+              <select
+                disabled={!hasSelectedSensor}
+                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                value={formData.condition_operator}
+                onChange={e => setFormData({ ...formData, condition_operator: e.target.value })}
+              >
                 {isBooleanKey ? (
                   <option value="==">==</option>
                 ) : (
@@ -215,51 +235,131 @@ export default function RuleManager({ devices }) {
               </select>
             </div>
 
-            <div className="w-32">
+            <div className="lg:col-span-3">
               <label className="block text-xs font-medium text-slate-500 mb-1">Value</label>
               {isBooleanKey ? (
-                <select disabled={!hasSelectedSensor} className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-medium bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                  value={formData.condition_value} onChange={e => setFormData({ ...formData, condition_value: e.target.value })}>
+                <select
+                  disabled={!hasSelectedSensor}
+                  className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-medium bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                  value={formData.condition_value}
+                  onChange={e => setFormData({ ...formData, condition_value: e.target.value })}
+                >
                   <option value="TRUE">TRUE (Detected)</option>
                   <option value="FALSE">FALSE (Clear)</option>
                 </select>
               ) : (
-                <input type="number" step="0.1" required placeholder="e.g. 100" disabled={!hasSelectedSensor}
-                  className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                  value={formData.condition_value} onChange={e => setFormData({ ...formData, condition_value: e.target.value })} />
+                <input
+                  type="number"
+                  step="0.1"
+                  required
+                  placeholder="e.g. 100"
+                  disabled={!hasSelectedSensor}
+                  className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                  value={formData.condition_value}
+                  onChange={e => setFormData({ ...formData, condition_value: e.target.value })}
+                />
               )}
             </div>
+          </div>
 
-            <div className="text-slate-400 font-medium text-sm pb-2">THEN</div>
-
-            <div className="flex-1 min-w-50">
-              <label className="block text-xs font-medium text-slate-500 mb-1">Target Device</label>
-              <select required disabled={!hasSelectedSensor} className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                value={formData.target_node_id} onChange={e => setFormData({ ...formData, target_node_id: e.target.value })}>
+          {/* THEN Action Block */}
+          <div className="pt-2 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-6 lg:col-span-6">
+              <label className="block text-xs font-medium text-slate-500 mb-1">THEN (Target Device)</label>
+              <select
+                required
+                disabled={!hasSelectedSensor}
+                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                value={formData.target_node_id}
+                onChange={e => setFormData({ ...formData, target_node_id: e.target.value })}
+              >
                 <option value="">Select Target...</option>
                 {availableTargets.map(c => <option key={c.node_id} value={c.node_id}>{c.device_name || c.node_id}</option>)}
               </select>
             </div>
 
-            <div className="w-24">
+            <div className="sm:col-span-3 lg:col-span-4">
               <label className="block text-xs font-medium text-slate-500 mb-1">Action</label>
-              <select disabled={!hasSelectedSensor} className="w-full border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                value={formData.action} onChange={e => setFormData({ ...formData, action: e.target.value })}>
+              <select
+                disabled={!hasSelectedSensor}
+                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                value={formData.action}
+                onChange={e => setFormData({ ...formData, action: e.target.value })}
+              >
                 <option value="ON">Turn ON</option>
                 <option value="OFF">Turn OFF</option>
               </select>
             </div>
 
-            <div>
-              <button type="submit" disabled={!hasSelectedSensor} className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                Save
+            <div className="sm:col-span-3 lg:col-span-2">
+              <button
+                type="submit"
+                disabled={!hasSelectedSensor}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Save Rule
               </button>
             </div>
           </div>
         </form>
       )}
 
-      <div className="overflow-x-auto">
+      {/* Mobile Card List (< md) */}
+      <div className="md:hidden space-y-3">
+        {rules.length === 0 ? (
+          <div className="text-center py-8 text-sm text-slate-400 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50">
+            No rules configured yet
+          </div>
+        ) : (
+          rules.map(rule => (
+            <div key={`m-rule-${rule.rule_id}`} className="border border-slate-200 rounded-lg p-3.5 space-y-2.5 bg-white">
+              <div className="flex items-start justify-between gap-3">
+                <p className="font-semibold text-sm text-slate-800 wrap-break-words">{rule.name}</p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleRule(rule.rule_id)}
+                    disabled={!isAdmin}
+                    title={!isAdmin ? 'Admin access required to toggle rules' : undefined}
+                    className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
+                  >
+                    <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => deleteRule(rule.rule_id)}
+                      className="text-red-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 transition-colors"
+                      title="Delete Rule"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="text-xs text-slate-600 bg-slate-50 rounded-md p-2.5 space-y-1.5 border border-slate-100">
+                <div className="wrap-break-words">
+                  <span className="font-bold text-slate-500 mr-1">IF</span>
+                  <span className="font-semibold text-blue-600 font-mono">{rule.sensor_node_id}</span>&apos;s {rule.sensor_key}{' '}
+                  <span className="font-bold text-slate-800">{rule.condition_operator} {rule.condition_value}</span>
+                </div>
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <span className="font-bold text-slate-500">THEN</span>
+                  <span className={`font-semibold inline-flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                    <Power size={13} />
+                    {rule.action}
+                  </span>
+                  <span className="font-semibold font-mono text-slate-800 break-all">{rule.target_node_id}</span>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table (>= md) */}
+      <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-y border-slate-200">
@@ -278,6 +378,7 @@ export default function RuleManager({ devices }) {
                 <tr key={rule.rule_id} className="hover:bg-slate-50 transition-colors">
                   <td className="p-4">
                     <button
+                      type="button"
                       onClick={() => toggleRule(rule.rule_id)}
                       disabled={!isAdmin}
                       title={!isAdmin ? 'Admin access required to toggle rules' : undefined}
@@ -290,16 +391,18 @@ export default function RuleManager({ devices }) {
                   <td className="p-4 text-sm text-slate-600">
                     IF <span className="font-semibold text-blue-600">{rule.sensor_node_id}</span>&apos;s {rule.sensor_key} <span className="font-bold">{rule.condition_operator} {rule.condition_value}</span>
                   </td>
-                  <td className="p-4 text-sm text-slate-600 flex items-center gap-1.5 mt-3">
-                    <span className={`font-semibold flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      <Power size={14} />
-                      {rule.action}
-                    </span>
-                    <span className="font-semibold">{rule.target_node_id}</span>
+                  <td className="p-4 text-sm text-slate-600 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`font-semibold flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        <Power size={14} />
+                        {rule.action}
+                      </span>
+                      <span className="font-semibold">{rule.target_node_id}</span>
+                    </div>
                   </td>
                   {isAdmin && (
                     <td className="p-4 text-right">
-                      <button onClick={() => deleteRule(rule.rule_id)} className="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 transition-colors">
+                      <button type="button" onClick={() => deleteRule(rule.rule_id)} className="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 transition-colors">
                         <Trash2 size={16} />
                       </button>
                     </td>
