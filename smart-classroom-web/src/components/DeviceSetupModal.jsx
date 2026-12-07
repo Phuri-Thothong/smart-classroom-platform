@@ -111,46 +111,64 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
   });
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-sm">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200">
 
-        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 shrink-0 bg-white">
-          <h3 className="text-lg font-semibold text-slate-800">
+        <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white gap-2">
+          <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
             {isPending ? 'Approve Device' : 'Device Configuration'}
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors shrink-0"
+          >
             <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="flex flex-col overflow-hidden flex-1">
-          <div className="p-6 space-y-5 overflow-y-auto custom-scrollbar">
+        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">Device ID</label>
-              <input type="text" disabled value={device.node_id}
-                className="w-full border border-slate-200 rounded-md text-sm p-2.5 bg-slate-50 text-slate-500" />
+              <input
+                type="text"
+                disabled
+                value={device.node_id}
+                className="w-full border border-slate-200 rounded-md text-sm p-2.5 bg-slate-50 text-slate-500 font-mono"
+              />
             </div>
 
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">Device Name</label>
-              <input type="text" placeholder="e.g. Front Air Conditioner" required
-                value={formData.device_name} onChange={e => setFormData({ ...formData, device_name: e.target.value })}
-                className="w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+              <input
+                type="text"
+                placeholder="e.g. Front Air Conditioner"
+                required
+                value={formData.device_name}
+                onChange={e => setFormData({ ...formData, device_name: e.target.value })}
+                className="w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              />
             </div>
 
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">Assign Room</label>
               {isPending || isVirtualNode ? (
-                <select required value={formData.room_id} onChange={e => setFormData({ ...formData, room_id: e.target.value })}
+                <select
+                  required
+                  value={formData.room_id}
+                  onChange={e => setFormData({ ...formData, room_id: e.target.value })}
                   disabled={isVirtualNode}
-                  className={`w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white ${isVirtualNode ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : ''}`}>
+                  className={`w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white ${isVirtualNode ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : ''}`}
+                >
                   <option value="">Select Room...</option>
                   {roomsList.map(r => <option key={r.room_id} value={r.room_id}>{r.room_name || `Room ${r.room_id}`}</option>)}
                 </select>
               ) : (
-                <div className="flex items-center justify-between w-full border border-slate-200 rounded-md text-sm p-2.5 bg-slate-50 text-slate-600 font-medium">
-                  <span>Room {formData.room_id}</span>
-                  <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-bold">Locked</span>
+                <div className="flex items-center justify-between gap-2 w-full border border-slate-200 rounded-md text-sm p-2.5 bg-slate-50 text-slate-600 font-medium">
+                  <span className="truncate">Room {formData.room_id}</span>
+                  <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-bold shrink-0">Locked</span>
                 </div>
               )}
 
@@ -160,47 +178,68 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
             </div>
 
             <div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">Sampling (sec)</label>
-                  <input type="number" min="1" required
-                    value={formData.sampling_interval} onChange={e => setFormData({ ...formData, sampling_interval: e.target.value })}
-                    className="w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">Sampling (sec)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={formData.sampling_interval}
+                    onChange={e => setFormData({ ...formData, sampling_interval: e.target.value })}
+                    className="w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                     {isControlNode ? 'Heartbeat (sec)' : 'Telemetry (sec)'}
                   </label>
-                  <input type="number" min="1" required
-                    value={formData.telemetry_interval} onChange={e => setFormData({ ...formData, telemetry_interval: e.target.value })}
-                    className="w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={formData.telemetry_interval}
+                    onChange={e => setFormData({ ...formData, telemetry_interval: e.target.value })}
+                    className="w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
                 </div>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1.5">
+              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
                 {isControlNode
                   ? 'Recommended: 120s (state changes are logged to DB immediately).'
                   : 'Recommended: 300s (radar & sudden light changes trigger immediately).'}
               </p>
             </div>
 
-            <div className="border-t border-slate-100 pt-5"></div>
+            <div className="border-t border-slate-100" />
+
             {device.device_type === 'multi_sensor' && (
-              <div className="bg-blue-50/50 p-4 rounded-lg border border-blue-100 space-y-3 mb-4">
+              <div className="bg-blue-50/50 p-3.5 sm:p-4 rounded-lg border border-blue-100 space-y-2.5 sm:space-y-3">
                 <div className="flex items-center gap-2 text-blue-800">
-                  <CheckSquare size={18} />
+                  <CheckSquare size={18} className="shrink-0" />
                   <h4 className="text-sm font-semibold">Installed Sensors</h4>
                 </div>
                 <div className="flex flex-col gap-2">
-                  <label className="flex items-center gap-2 text-sm text-slate-600 opacity-70">
-                    <input type="checkbox" checked={true} disabled className="rounded text-blue-600 cursor-not-allowed" />
+                  <label className="flex items-start gap-2.5 text-sm text-slate-600 opacity-70">
+                    <input type="checkbox" checked={true} disabled className="mt-1 rounded text-blue-600 cursor-not-allowed shrink-0" />
                     <span>HLK-LD2410 Radar (Occupancy - Required)</span>
                   </label>
-                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                    <input type="checkbox" checked={activeSensors.dht} onChange={e => setActiveSensors({ ...activeSensors, dht: e.target.checked })} className="rounded text-blue-600 cursor-pointer" />
+                  <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activeSensors.dht}
+                      onChange={e => setActiveSensors({ ...activeSensors, dht: e.target.checked })}
+                      className="mt-1 rounded text-blue-600 cursor-pointer shrink-0"
+                    />
                     <span>DHT22 (Temperature & Humidity)</span>
                   </label>
-                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                    <input type="checkbox" checked={activeSensors.light} onChange={e => setActiveSensors({ ...activeSensors, light: e.target.checked })} className="rounded text-blue-600 cursor-pointer" />
+                  <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activeSensors.light}
+                      onChange={e => setActiveSensors({ ...activeSensors, light: e.target.checked })}
+                      className="mt-1 rounded text-blue-600 cursor-pointer shrink-0"
+                    />
                     <span>BH1750 (Light Lux)</span>
                   </label>
                 </div>
@@ -208,15 +247,17 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
             )}
 
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2 text-slate-800">
-                  <Cpu size={18} className="text-blue-600" />
+                  <Cpu size={18} className="text-blue-600 shrink-0" />
                   <h4 className="text-sm font-semibold">Hardware Configuration</h4>
                 </div>
-                <span className="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded uppercase font-bold tracking-wider">{device.device_type}</span>
+                <span className="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded uppercase font-bold tracking-wider">
+                  {device.device_type}
+                </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 mt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-2">
                 {Object.keys(formData.gpio_config).map((pinKey) => {
                   if (GPIO_FLAG_KEYS.includes(pinKey)) return null;
                   if (pinKey === 'dht_pin' && !activeSensors.dht) return null;
@@ -243,16 +284,25 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
               {hasWarning && (
                 <div className="mt-3 bg-orange-50 text-orange-700 p-2.5 rounded-md text-xs flex items-start gap-2 border border-orange-200">
-                  <AlertTriangle size={16} className="shrink-0" />
+                  <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                   <span><strong>Caution:</strong> Selecting a Strapping Pin may affect boot mode.</span>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3 shrink-0">
-            <button type="button" onClick={onClose} className="px-5 py-2.5 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors">Cancel</button>
-            <button type="submit" className="px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors">
+          <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-100 bg-slate-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors"
+            >
               {isPending ? 'Approve & Save' : 'Save Config'}
             </button>
           </div>

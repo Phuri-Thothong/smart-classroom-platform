@@ -501,14 +501,14 @@ export default function DashboardTab({
   const isPresenceChart = activeMetric === 'presence';
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6">
 
       {/* ---------------- 0. KPI SUMMARY CARDS ---------------- */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: Online Devices */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex items-center justify-between">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Online Devices</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Online Devices</p>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-2xl font-bold text-slate-800">{kpiStats.onlineCount}</span>
               <span className="text-sm font-medium text-slate-400">/ {kpiStats.approvedCount}</span>
@@ -519,15 +519,15 @@ export default function DashboardTab({
                 : selectedRoom === 'All' ? 'Across all rooms' : `In Room ${selectedRoom}`}
             </p>
           </div>
-          <div className="p-3 rounded-xl bg-blue-50 text-blue-600 shrink-0">
+          <div className="p-2.5 sm:p-3 rounded-xl bg-blue-50 text-blue-600 shrink-0">
             <Cpu size={22} />
           </div>
         </div>
 
         {/* Card 2: Occupied Rooms */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex items-center justify-between">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Occupied Rooms</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Occupied Rooms</p>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-2xl font-bold text-slate-800">{kpiStats.occupiedRooms.length}</span>
               <span className="text-sm font-medium text-slate-400">/ {kpiStats.totalRoomsCount}</span>
@@ -538,15 +538,15 @@ export default function DashboardTab({
                 : kpiStats.onlineRadarCount > 0 ? 'All monitored vacant' : 'No online radar'}
             </p>
           </div>
-          <div className={`p-3 rounded-xl shrink-0 ${kpiStats.occupiedRooms.length > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
+          <div className={`p-2.5 sm:p-3 rounded-xl shrink-0 ${kpiStats.occupiedRooms.length > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
             <Users size={22} />
           </div>
         </div>
 
         {/* Card 3: Average Temperature */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex items-center justify-between">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg. Temperature</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Avg. Temperature</p>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-2xl font-bold text-slate-800">
                 {kpiStats.avgTemp !== null ? kpiStats.avgTemp.toFixed(1) : '--'}
@@ -559,15 +559,15 @@ export default function DashboardTab({
                 : 'No online DHT sensor'}
             </p>
           </div>
-          <div className="p-3 rounded-xl bg-rose-50 text-rose-500 shrink-0">
+          <div className="p-2.5 sm:p-3 rounded-xl bg-rose-50 text-rose-500 shrink-0">
             <Thermometer size={22} />
           </div>
         </div>
 
         {/* Card 4: Average Illuminance */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex items-center justify-between">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg. Illuminance</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Avg. Illuminance</p>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-2xl font-bold text-slate-800">
                 {kpiStats.avgLux !== null ? Math.round(kpiStats.avgLux) : '--'}
@@ -580,7 +580,7 @@ export default function DashboardTab({
                 : 'No online light sensor'}
             </p>
           </div>
-          <div className="p-3 rounded-xl bg-amber-50 text-amber-500 shrink-0">
+          <div className="p-2.5 sm:p-3 rounded-xl bg-amber-50 text-amber-500 shrink-0">
             <Sun size={22} />
           </div>
         </div>
@@ -588,43 +588,45 @@ export default function DashboardTab({
 
       {/* ---------------- 1. QUICK CONTROLS ---------------- */}
       {Object.keys(controllersByRoom).length > 0 && (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <div className="flex items-center gap-2 mb-5">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
+          <div className="flex items-center gap-2 mb-4 sm:mb-5">
             <div className="bg-blue-100 p-1.5 rounded-lg text-blue-600">
               <Power size={18} />
             </div>
-            <h3 className="text-lg font-semibold text-slate-800">Quick Controls</h3>
+            <h3 className="text-base sm:text-lg font-semibold text-slate-800">Quick Controls</h3>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-3 sm:space-y-4">
             {Object.entries(controllersByRoom).map(([room, devicesInRoom]) => {
               const isExpanded = expandedRooms.includes(room);
               return (
                 <div key={room} className="bg-slate-50/50 rounded-xl border border-slate-100 overflow-hidden">
                   <div
                     onClick={() => toggleRoomCollapse(room)}
-                    className="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-100/50 transition-colors"
+                    className="p-3.5 sm:p-4 flex items-center justify-between cursor-pointer hover:bg-slate-100/50 transition-colors"
                   >
-                    <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full ${isExpanded ? 'bg-blue-500' : 'bg-slate-400'}`}></div>
-                      Room: {room} <span className="text-xs font-normal text-slate-500 ml-2">({devicesInRoom.length} devices)</span>
+                    <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2 min-w-0">
+                      <div className={`w-2 h-2 rounded-full shrink-0 ${isExpanded ? 'bg-blue-500' : 'bg-slate-400'}`}></div>
+                      <span className="truncate">Room: {room}</span>
+                      <span className="text-xs font-normal text-slate-500 shrink-0">({devicesInRoom.length} devices)</span>
                     </h4>
-                    <ChevronDown size={18} className={`text-slate-400 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
+                    <ChevronDown size={18} className={`text-slate-400 shrink-0 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
                   </div>
 
-                  <div className={`transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[2000px] opacity-100 p-4 pt-0' : 'max-h-0 opacity-0 overflow-hidden'}`}>
-                    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-4">
+                  <div className={`transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[2000px] opacity-100 p-3 sm:p-4 pt-0' : 'max-h-0 opacity-0 overflow-hidden'}`}>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
                       {devicesInRoom.map(device => {
                         const isOn = device.device_state === 'ON';
                         const isOffline = device.status === 'offline';
 
                         return (
-                          <div key={`ctrl-${device.node_id}`} className={`border rounded-xl p-4 flex flex-col justify-between transition-colors bg-white ${isOn && !isOffline ? 'border-blue-300 shadow-sm ring-1 ring-blue-100' : 'border-slate-200'} ${isOffline ? 'opacity-60 grayscale' : ''}`}>
+                          <div key={`ctrl-${device.node_id}`} className={`border rounded-xl p-3.5 sm:p-4 flex flex-col justify-between transition-colors bg-white ${isOn && !isOffline ? 'border-blue-300 shadow-sm ring-1 ring-blue-100' : 'border-slate-200'} ${isOffline ? 'opacity-60 grayscale' : ''}`}>
                             <div className="flex justify-between items-start mb-3">
                               <div className={`p-2 rounded-lg ${isOn && !isOffline ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-500'}`}>
                                 {getDeviceIcon(device.device_type)}
                               </div>
                               <button
+                                type="button"
                                 onClick={() => handleToggle(device.node_id, isOn)}
                                 disabled={isOffline || !isAdmin}
                                 title={!isAdmin ? 'Admin access required to control devices' : undefined}
@@ -635,9 +637,9 @@ export default function DashboardTab({
                             </div>
                             <div>
                               <p className="font-semibold text-slate-800 text-sm truncate">{device.device_name || device.node_id}</p>
-                              <div className="flex justify-between items-center mt-1">
-                                <span className="text-xs text-slate-400 font-mono">{device.node_id.substring(0, 8)}</span>
-                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isOn && !isOffline ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                              <div className="flex justify-between items-center mt-1 gap-2">
+                                <span className="text-xs text-slate-400 font-mono truncate">{device.node_id.substring(0, 8)}</span>
+                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${isOn && !isOffline ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
                                   {isOffline ? 'OFFLINE' : isOn ? 'ON' : 'OFF'}
                                 </span>
                               </div>
@@ -655,40 +657,41 @@ export default function DashboardTab({
       )}
 
       {/* ---------------- 2. MIDDLE LAYOUT ---------------- */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:h-120">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:h-120">
 
         {/* LEFT: Device Management */}
-        <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-120">
-          <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
-            <div className="flex items-center space-x-3">
-              <h3 className="text-lg font-semibold text-slate-800">Device Management</h3>
-              <span className="px-3 py-1 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">Total: {filteredDevices.length}</span>
+        <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col max-h-[540px] lg:max-h-none lg:h-120">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h3 className="text-base sm:text-lg font-semibold text-slate-800">Device Management</h3>
+              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">Total: {filteredDevices.length}</span>
             </div>
-            <div className="flex items-center space-x-2">
-              <Filter size={16} className="text-slate-400" />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <Filter size={16} className="text-slate-400 shrink-0" />
               <select
                 value={selectedRoom} onChange={(e) => setSelectedRoom(e.target.value)}
-                className="text-sm border-slate-200 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-3 py-1.5 outline-none max-w-xs"
+                className="flex-1 sm:flex-none min-w-0 text-sm border border-slate-200 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-2.5 sm:px-3 py-1.5 outline-none sm:max-w-xs"
               >
                 {uniqueRooms.map(room => (
                   <option key={room} value={room}>{room === 'All' ? 'All Rooms' : `Room ${room}`}</option>
                 ))}
               </select>
               {isAdmin && (
-                <div className="flex space-x-1 border-l pl-2 border-slate-200">
-                  <button onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title="View Blocklist">
+                <div className="flex items-center gap-1 border-l pl-2 border-slate-200 shrink-0">
+                  <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title="View Blocklist">
                     <ShieldAlert size={18} />
                   </button>
-                  <button onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="Add Room"><Plus size={18} /></button>
-                  <button onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title="Manage Rooms"><Edit3 size={18} /></button>
+                  <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="Add Room"><Plus size={18} /></button>
+                  <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title="Manage Rooms"><Edit3 size={18} /></button>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="px-5 pt-3 pb-0 border-b border-slate-100 flex space-x-4 overflow-x-auto shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-0 border-b border-slate-100 flex space-x-4 overflow-x-auto shrink-0">
             {DEVICE_TYPE_TABS.map(type => (
               <button
+                type="button"
                 key={type} onClick={() => setSelectedType(type)}
                 className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${selectedType === type ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
               >
@@ -697,109 +700,201 @@ export default function DashboardTab({
             ))}
           </div>
 
-          <div className="overflow-x-auto overflow-y-auto flex-1 custom-scrollbar">
-            <table className="w-full text-left border-collapse relative">
-              <thead className="sticky top-0 bg-slate-50/95 backdrop-blur z-10 shadow-sm">
-                <tr className="text-slate-500 text-xs uppercase tracking-wider">
-                  <th className="p-3.5 font-medium">Device Info</th>
-                  <th className="p-3.5 font-medium">Type</th>
-                  <th className="p-3.5 font-medium">Status</th>
-                  {isAdmin && <th className="p-3.5 font-medium text-right">Manage</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredDevices.length === 0 ? (
-                  <tr><td colSpan={isAdmin ? 4 : 3} className="text-center py-8 text-slate-400">No devices match your filter</td></tr>
-                ) : (
-                  filteredDevices.map(device => {
-                    const isPending = device.status === 'pending';
-                    const isOffline = device.status === 'offline';
+          <div className="overflow-y-auto flex-1 custom-scrollbar">
+            {/* Mobile Card List (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredDevices.length === 0 ? (
+                <div className="text-center py-8 text-sm text-slate-400">No devices match your filter</div>
+              ) : (
+                filteredDevices.map(device => {
+                  const isPending = device.status === 'pending';
+                  const isOffline = device.status === 'offline';
 
-                    const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
-                    const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-                    const dotColor = isOffline ? 'bg-slate-400' : 'bg-emerald-500';
-                    const lastSeenDate = parseBangkokDate(device.last_seen);
-                    const lastSeenTooltip = lastSeenDate
-                      ? `Last seen: ${formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })} (UTC+7)`
-                      : 'No telemetry received yet';
+                  const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
+                  const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                  const dotColor = isOffline ? 'bg-slate-400' : 'bg-emerald-500';
+                  const lastSeenDate = parseBangkokDate(device.last_seen);
+                  const lastSeenTooltip = lastSeenDate
+                    ? `Last seen: ${formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })} (UTC+7)`
+                    : 'No telemetry received yet';
 
-                    return (
-                      <tr key={device.node_id} className={`hover:bg-slate-50 transition-colors ${isOffline ? 'opacity-70' : ''}`}>
-                        <td className="p-3.5">
-                          <div className="flex items-center space-x-3">
-                            <div className={`p-2 rounded-lg shrink-0 ${iconBgColor}`}>{getDeviceIcon(device.device_type)}</div>
-                            <div className="min-w-0">
-                              <p className={`font-medium truncate ${isOffline ? 'text-slate-500' : 'text-slate-800'}`}>{device.device_name || device.node_id}</p>
-                              <div className="flex items-center space-x-1.5 text-xs text-slate-400 mt-0.5 truncate">
-                                <span className="truncate">{device.node_id}</span>
-                                {device.room_id ? (
-                                  <><span className="shrink-0">•</span><span className="font-medium text-slate-500 truncate">{device.room_id}</span></>
-                                ) : (
-                                  <><span className="shrink-0">•</span><span className="italic text-amber-600">Unassigned</span></>
-                                )}
-                              </div>
+                  return (
+                    <div key={`m-${device.node_id}`} className={`p-3.5 space-y-2.5 ${isOffline ? 'opacity-75' : ''}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className={`p-2 rounded-lg shrink-0 mt-0.5 ${iconBgColor}`}>{getDeviceIcon(device.device_type)}</div>
+                          <div className="min-w-0">
+                            <p className={`text-sm font-semibold truncate ${isOffline ? 'text-slate-500' : 'text-slate-800'}`}>
+                              {device.device_name || device.node_id}
+                            </p>
+                            <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5 flex-wrap">
+                              <span className="font-mono break-all">{device.node_id}</span>
+                              <span>•</span>
+                              {device.room_id ? (
+                                <span className="font-medium text-slate-500">{device.room_id}</span>
+                              ) : (
+                                <span className="italic text-amber-600">Unassigned</span>
+                              )}
                             </div>
                           </div>
-                        </td>
-                        <td className="p-3.5 whitespace-nowrap">
-                          <span className="px-2 py-1 bg-slate-100 text-slate-600 text-[10px] font-bold rounded uppercase tracking-wider">{device.device_type}</span>
-                        </td>
-                        <td className="p-3.5 whitespace-nowrap">
+                        </div>
+
+                        <div className="shrink-0 flex flex-col items-end gap-1">
                           {isPending ? (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                              <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-amber-500"></span>Pending Setup
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
+                              <span className="w-1.5 h-1.5 rounded-full mr-1 bg-amber-500"></span>Pending
                             </span>
                           ) : (
-                            <div className="flex flex-col items-start gap-1">
-                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${badgeColor}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${dotColor}`}></span>{isOffline ? 'Offline' : 'Online'}
+                            <>
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${badgeColor}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full mr-1 ${dotColor}`}></span>{isOffline ? 'Offline' : 'Online'}
                               </span>
-                              <span
-                                className="inline-flex items-center gap-1 text-[10px] text-slate-400 pl-0.5"
-                                title={lastSeenTooltip}
-                              >
+                              <span className="inline-flex items-center gap-1 text-[10px] text-slate-400" title={lastSeenTooltip}>
                                 <Clock size={10} />
                                 {formatRelativeTime(device.last_seen)}
                               </span>
-                            </div>
+                            </>
                           )}
-                        </td>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-bold rounded uppercase tracking-wider">
+                          {device.device_type}
+                        </span>
+
                         {isAdmin && (
-                          <td className="p-3.5 text-right whitespace-nowrap">
-                            {isPending ? (
-                              <div className="flex justify-end items-center gap-1.5">
-                                <button onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title="Reject Device">
-                                  <X size={14} className="mr-1" /> Reject
-                                </button>
-                                <button onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
-                                  <CheckCircle size={14} className="mr-1.5" /> Approve
-                                </button>
+                          isPending ? (
+                            <div className="flex items-center gap-1.5">
+                              <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
+                                <X size={14} className="mr-1" /> Reject
+                              </button>
+                              <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
+                                <CheckCircle size={14} className="mr-1" /> Approve
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title="Settings"><Settings size={16} /></button>
+                              <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title="Factory Reset (Wipe Hardware)">
+                                <RotateCcw size={16} />
+                              </button>
+                              <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title="Soft Delete"><Trash2 size={16} /></button>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse relative">
+                <thead className="sticky top-0 bg-slate-50/95 backdrop-blur z-10 shadow-sm">
+                  <tr className="text-slate-500 text-xs uppercase tracking-wider">
+                    <th className="p-3.5 font-medium">Device Info</th>
+                    <th className="p-3.5 font-medium">Type</th>
+                    <th className="p-3.5 font-medium">Status</th>
+                    {isAdmin && <th className="p-3.5 font-medium text-right">Manage</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {filteredDevices.length === 0 ? (
+                    <tr><td colSpan={isAdmin ? 4 : 3} className="text-center py-8 text-slate-400">No devices match your filter</td></tr>
+                  ) : (
+                    filteredDevices.map(device => {
+                      const isPending = device.status === 'pending';
+                      const isOffline = device.status === 'offline';
+
+                      const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
+                      const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                      const dotColor = isOffline ? 'bg-slate-400' : 'bg-emerald-500';
+                      const lastSeenDate = parseBangkokDate(device.last_seen);
+                      const lastSeenTooltip = lastSeenDate
+                        ? `Last seen: ${formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })} (UTC+7)`
+                        : 'No telemetry received yet';
+
+                      return (
+                        <tr key={device.node_id} className={`hover:bg-slate-50 transition-colors ${isOffline ? 'opacity-70' : ''}`}>
+                          <td className="p-3.5">
+                            <div className="flex items-center space-x-3">
+                              <div className={`p-2 rounded-lg shrink-0 ${iconBgColor}`}>{getDeviceIcon(device.device_type)}</div>
+                              <div className="min-w-0">
+                                <p className={`font-medium truncate ${isOffline ? 'text-slate-500' : 'text-slate-800'}`}>{device.device_name || device.node_id}</p>
+                                <div className="flex items-center space-x-1.5 text-xs text-slate-400 mt-0.5 truncate">
+                                  <span className="truncate">{device.node_id}</span>
+                                  {device.room_id ? (
+                                    <><span className="shrink-0">•</span><span className="font-medium text-slate-500 truncate">{device.room_id}</span></>
+                                  ) : (
+                                    <><span className="shrink-0">•</span><span className="italic text-amber-600">Unassigned</span></>
+                                  )}
+                                </div>
                               </div>
+                            </div>
+                          </td>
+                          <td className="p-3.5 whitespace-nowrap">
+                            <span className="px-2 py-1 bg-slate-100 text-slate-600 text-[10px] font-bold rounded uppercase tracking-wider">{device.device_type}</span>
+                          </td>
+                          <td className="p-3.5 whitespace-nowrap">
+                            {isPending ? (
+                              <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
+                                <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-amber-500"></span>Pending Setup
+                              </span>
                             ) : (
-                              <div className="flex justify-end space-x-1">
-                                <button onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title="Settings"><Settings size={16} /></button>
-                                <button onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title="Factory Reset (Wipe Hardware)">
-                                  <RotateCcw size={16} />
-                                </button>
-                                <button onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title="Soft Delete"><Trash2 size={16} /></button>
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${badgeColor}`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${dotColor}`}></span>{isOffline ? 'Offline' : 'Online'}
+                                </span>
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] text-slate-400 pl-0.5"
+                                  title={lastSeenTooltip}
+                                >
+                                  <Clock size={10} />
+                                  {formatRelativeTime(device.last_seen)}
+                                </span>
                               </div>
                             )}
                           </td>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                          {isAdmin && (
+                            <td className="p-3.5 text-right whitespace-nowrap">
+                              {isPending ? (
+                                <div className="flex justify-end items-center gap-1.5">
+                                  <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title="Reject Device">
+                                    <X size={14} className="mr-1" /> Reject
+                                  </button>
+                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
+                                    <CheckCircle size={14} className="mr-1.5" /> Approve
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex justify-end space-x-1">
+                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title="Settings"><Settings size={16} /></button>
+                                  <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title="Factory Reset (Wipe Hardware)">
+                                    <RotateCcw size={16} />
+                                  </button>
+                                  <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title="Soft Delete"><Trash2 size={16} /></button>
+                                </div>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
         {/* RIGHT: Alerts & Logs */}
-        <div className="lg:col-span-1 flex flex-col gap-4 h-120">
+        <div className="lg:col-span-1 flex flex-col gap-4 lg:h-120">
 
           {/* SYSTEM ALERTS */}
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col shrink-0 min-h-36">
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col shrink-0 min-h-36">
             <h3 className="text-base font-semibold text-slate-800 mb-2">System Alerts</h3>
             <div className={`flex-1 flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-4
               ${offlineGatewaysCount > 0 ? 'border-red-500 bg-red-50' : offlineCount > 0 ? 'border-orange-300 bg-orange-50/50' : 'border-emerald-200 bg-emerald-50/50'}`}
@@ -809,7 +904,7 @@ export default function DashboardTab({
                   <ServerCrash className="mx-auto text-red-600 mb-1 animate-pulse" size={24} />
                   <p className="text-xs font-bold text-red-700">CRITICAL ERROR</p>
                   <p className="text-[11px] font-semibold text-red-600 mb-1">{offlineGatewaysCount} Gateway(s) Offline</p>
-                  <div className="text-[10px] text-red-500 font-mono bg-white/60 rounded px-2 py-1 mt-1 inline-block">
+                  <div className="text-[10px] text-red-500 font-mono bg-white/60 rounded px-2 py-1 mt-1 inline-block max-w-full break-all">
                     {offlineGateways.join(', ')}
                   </div>
                 </div>
@@ -833,16 +928,16 @@ export default function DashboardTab({
           </div>
 
           {/* SYSTEM ACTIVITY LOG */}
-          <div className="bg-slate-900 rounded-xl shadow-sm border border-slate-800 p-4 flex flex-col flex-1 min-h-0 overflow-hidden">
-            <div className="flex items-center justify-between mb-3 border-b border-slate-700 pb-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <Terminal size={16} className="text-emerald-400" />
-                <h3 className="text-sm font-semibold text-slate-100">System Activity Log</h3>
+          <div className="bg-slate-900 rounded-xl shadow-sm border border-slate-800 p-4 flex flex-col h-72 sm:h-80 lg:h-auto lg:flex-1 min-h-0 overflow-hidden">
+            <div className="flex items-center justify-between gap-2 mb-3 border-b border-slate-700 pb-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Terminal size={16} className="text-emerald-400 shrink-0" />
+                <h3 className="text-sm font-semibold text-slate-100 truncate">System Activity Log</h3>
               </div>
               <select
                 value={logFilter}
                 onChange={(e) => setLogFilter(e.target.value)}
-                className="bg-slate-800 text-slate-300 text-[10px] uppercase font-bold border border-slate-700 rounded px-2 py-1 outline-none cursor-pointer hover:border-slate-500 transition-colors"
+                className="bg-slate-800 text-slate-300 text-[10px] uppercase font-bold border border-slate-700 rounded px-2 py-1 outline-none cursor-pointer hover:border-slate-500 transition-colors shrink-0"
               >
                 <option value="ALL">All Logs</option>
                 <option value="MANUAL">Manual Only</option>
@@ -858,13 +953,13 @@ export default function DashboardTab({
               ) : (
                 filteredLogs.map(log => (
                   <div key={log.id} className="text-[11px] font-mono border-l-2 border-slate-700 pl-2.5 py-0.5 hover:bg-slate-800/50 transition-colors rounded-r-md">
-                    <div className="flex items-center gap-2 mb-0.5">
+                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                       <span className="text-slate-500">{log.time}</span>
                       <span className={`px-1.5 py-0.5 rounded bg-slate-800 font-bold text-[9px] ${getLogColor(log.type, log.source)}`}>
                         [{log.source}]
                       </span>
                     </div>
-                    <div className="text-slate-300 wrap-break-words leading-relaxed">{log.msg}</div>
+                    <div className="text-slate-300 break-words leading-relaxed">{log.msg}</div>
                   </div>
                 ))
               )}
@@ -875,10 +970,10 @@ export default function DashboardTab({
       </div>
 
       {/* ---------------- 3. FULL WIDTH BOTTOM (UNIVERSAL CHART) ---------------- */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 w-full">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-          <div className="flex items-center gap-3">
-            <h3 className="text-lg font-semibold text-slate-800">Telemetry Data</h3>
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6 w-full">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 sm:gap-4 mb-5 sm:mb-6">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-base sm:text-lg font-semibold text-slate-800">Telemetry Data</h3>
             {displayedTelemetryData.length > 0 && (
               <span className="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
                 {displayedTelemetryData.length} points
@@ -886,13 +981,13 @@ export default function DashboardTab({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-stretch lg:items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
             {/* 1. Dropdown เลือกประเภทข้อมูล */}
             <select
               value={activeMetric}
               onChange={(e) => setSelectedMetric(e.target.value)}
               disabled={availableMetrics.length === 0}
-              className="text-sm border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-3 py-1.5 outline-none font-semibold text-slate-700 disabled:opacity-50"
+              className="w-full lg:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-3 py-1.5 outline-none font-semibold text-slate-700 disabled:opacity-50"
             >
               {availableMetrics.includes('power') && <option value="power">⚡ Power (Watts)</option>}
               {availableMetrics.includes('presence') && <option value="presence">👤 Presence (Radar)</option>}
@@ -907,7 +1002,7 @@ export default function DashboardTab({
               value={activeGraphNode}
               onChange={(e) => setSelectedGraphNode(e.target.value)}
               disabled={graphNodes.length === 0}
-              className="text-sm border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-slate-200 px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full lg:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-slate-200 px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {graphNodes.length === 0 ? (
                 <option value="">No Compatible Node Found</option>
@@ -921,7 +1016,7 @@ export default function DashboardTab({
               value={timeRange}
               onChange={(e) => setTimeRange(e.target.value)}
               disabled={graphNodes.length === 0}
-              className="text-sm border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-slate-200 px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full lg:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-slate-200 px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <optgroup label="By Points">
                 <option value="20">Latest 20 points</option>
@@ -937,9 +1032,10 @@ export default function DashboardTab({
 
             {/* 4. ปุ่ม Export CSV */}
             <button
+              type="button"
               onClick={handleExportCsv}
               disabled={!activeGraphNode || isExporting}
-              className="inline-flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full lg:w-auto inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               title="Export all sensor data of this node to CSV"
             >
               <Download size={15} />
@@ -948,20 +1044,20 @@ export default function DashboardTab({
           </div>
         </div>
 
-        <div className={`h-64 w-full transition-opacity ${graphNodes.length === 0 ? 'opacity-40' : 'opacity-100'}`}>
+        <div className={`h-56 sm:h-64 w-full transition-opacity ${graphNodes.length === 0 ? 'opacity-40' : 'opacity-100'}`}>
           {graphNodes.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-slate-400 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50">
+            <div className="h-full flex flex-col items-center justify-center text-slate-400 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50 p-4 text-center">
               <AlertTriangle className="text-amber-500 mb-2" size={28} />
               <p className="text-sm font-medium text-slate-600">No Target Node Found</p>
               <p className="text-xs text-slate-400 mt-1">Please onboard an equipment that supports this telemetry metric.</p>
             </div>
           ) : !activeGraphNode || displayedTelemetryData.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-slate-400 border-2 border-dashed border-slate-100 rounded-lg">
+            <div className="h-full flex items-center justify-center text-slate-400 border-2 border-dashed border-slate-100 rounded-lg text-sm">
               Waiting for telemetry data stream...
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={displayedTelemetryData} margin={{ top: 10, right: 20, left: 4, bottom: 20 }}>
+              <LineChart data={displayedTelemetryData} margin={{ top: 10, right: 12, left: 0, bottom: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis
                   dataKey="time"
@@ -980,7 +1076,7 @@ export default function DashboardTab({
                   }}
                 />
                 <YAxis
-                  width={isPresenceChart ? 68 : 55}
+                  width={isPresenceChart ? 64 : 52}
                   axisLine={false}
                   tickLine={false}
                   domain={isPresenceChart ? [0, 1] : ['auto', 'auto']}
