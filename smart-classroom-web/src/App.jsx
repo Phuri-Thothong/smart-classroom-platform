@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, Menu } from 'lucide-react';
 import { useToast } from './contexts/ToastContext';
 import { useAuth } from './contexts/AuthContext';
 import { authFetch } from './utils/api';
@@ -20,6 +20,7 @@ export default function App() {
   const { user, isAdmin, isAuthLoading } = useAuth();
 
   const [activeTab, setActiveTab] = useState(() => localStorage.getItem('smartclass_tab') || 'dashboard');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [devices, setDevices] = useState([]);
   const [roomsList, setRoomsList] = useState([]);
   const [isBackendOnline, setIsBackendOnline] = useState(true);
@@ -197,7 +198,7 @@ export default function App() {
   // ==========================================
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center text-slate-300 text-sm">
+      <div className="min-h-dvh bg-slate-900 flex items-center justify-center text-slate-300 text-sm">
         Verifying session...
       </div>
     );
@@ -211,27 +212,48 @@ export default function App() {
   // Layout & Rendering
   // ==========================================
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-800 font-sans relative">
-      <Sidebar activeTab={effectiveTab} setActiveTab={setActiveTab} />
+    <div className="flex h-dvh bg-slate-50 text-slate-800 font-sans relative overflow-hidden">
+      <Sidebar
+        activeTab={effectiveTab}
+        setActiveTab={setActiveTab}
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+      />
 
-      <main className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-16 bg-white shadow-sm flex items-center justify-between px-8 z-10">
-          <h2 className="text-xl font-semibold capitalize">{effectiveTab}</h2>
-          <div className="flex items-center gap-3">
+      <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <header className="h-14 sm:h-16 bg-white shadow-sm flex items-center justify-between px-4 sm:px-6 lg:px-8 shrink-0 z-10 gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+            >
+              <Menu size={22} />
+            </button>
+            <h2 className="text-lg sm:text-xl font-semibold capitalize truncate">{effectiveTab}</h2>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {!isAdmin && (
-              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                <Eye size={14} />
-                Read-Only Mode
+              <div
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200"
+                title="Read-Only Mode"
+              >
+                <Eye size={14} className="shrink-0" />
+                <span className="hidden sm:inline">Read-Only Mode</span>
+                <span className="sm:hidden">View</span>
               </div>
             )}
-            <div className={`flex items-center px-3 py-1 rounded-full text-sm font-medium border ${isBackendOnline ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
-              <span className={`w-2 h-2 rounded-full mr-2 ${isBackendOnline ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></span>
-              {isBackendOnline ? 'Platform Online' : 'Backend Disconnected'}
+            <div className={`flex items-center px-2.5 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-medium border whitespace-nowrap ${isBackendOnline ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
+              <span className={`w-2 h-2 rounded-full mr-1.5 sm:mr-2 shrink-0 ${isBackendOnline ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></span>
+              <span className="hidden sm:inline">{isBackendOnline ? 'Platform Online' : 'Backend Disconnected'}</span>
+              <span className="sm:hidden">{isBackendOnline ? 'Online' : 'Offline'}</span>
             </div>
           </div>
         </header>
 
-        <div className="flex-1 overflow-auto p-8">
+        <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
           {effectiveTab === 'dashboard' ? (
             <DashboardTab
               devices={devices} roomsList={roomsList} gatewayStatus={gatewayStatus} deviceStatus={deviceStatus}
@@ -242,9 +264,9 @@ export default function App() {
             />
           ) : effectiveTab === 'automation' ? (
             <div className="max-w-7xl mx-auto space-y-6">
-              <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-                <h3 className="text-xl font-bold text-slate-800 mb-2">Automation & Schedules</h3>
-                <p className="text-slate-500 mb-6">Manage sensor conditions and timetables for automated device control.</p>
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-800 mb-2">Automation & Schedules</h3>
+                <p className="text-sm sm:text-base text-slate-500 mb-6">Manage sensor conditions and timetables for automated device control.</p>
                 <ScheduleManager
                   roomsList={roomsList}
                   onAddClick={() => setIsAddClassOpen(true)}
