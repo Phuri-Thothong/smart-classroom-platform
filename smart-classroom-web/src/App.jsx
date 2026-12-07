@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Eye, Menu } from 'lucide-react';
+import { Eye, Menu, Languages } from 'lucide-react';
 import { useToast } from './contexts/ToastContext';
 import { useAuth } from './contexts/AuthContext';
+import { useLanguage } from './contexts/LanguageContext';
 import { authFetch } from './utils/api';
 import Sidebar from './components/Sidebar';
 import LoginPage from './components/LoginPage';
@@ -18,6 +19,7 @@ import DashboardTab from './components/DashboardTab';
 export default function App() {
   const { showToast } = useToast();
   const { user, isAdmin, isAuthLoading } = useAuth();
+  const { lang, toggleLang, t } = useLanguage();
 
   const [activeTab, setActiveTab] = useState(() => localStorage.getItem('smartclass_tab') || 'dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -105,26 +107,26 @@ export default function App() {
       if (!res.ok) throw new Error("Failed to create room");
       setIsAddRoomOpen(false);
       fetchRooms();
-      showToast("Room created successfully", "success");
+      showToast(t('toast.roomCreated'), "success");
     } catch (error) {
-      showToast(`Error saving room: ${error.message}`, "error");
+      showToast(t('toast.roomCreateError', { error: error.message }), "error");
     }
   };
 
   const handleDeleteRoom = (roomId) => {
     setGlobalConfirm({
       isOpen: true,
-      title: 'Delete Room?',
-      message: `Are you sure you want to delete room ${roomId}?\nAll assigned devices will become unassigned.`,
+      title: t('modals.confirm.deleteRoomTitle'),
+      message: t('modals.confirm.deleteRoomMsg', { roomId }),
       onConfirm: async () => {
         try {
           const res = await authFetch(`/rooms/${roomId}`, { method: 'DELETE' });
           if (!res.ok) throw new Error("Failed to delete room");
           fetchRooms();
           fetchDevices();
-          showToast(`Room ${roomId} deleted`, "success");
+          showToast(t('toast.roomDeleted', { roomId }), "success");
         } catch (error) {
-          showToast(`Error deleting room: ${error.message}`, "error");
+          showToast(t('toast.roomDeleteError', { error: error.message }), "error");
         } finally {
           setGlobalConfirm({ isOpen: false });
         }
@@ -143,9 +145,9 @@ export default function App() {
       if (!res.ok) throw new Error("Failed to save configuration");
       setIsDeviceSetupOpen(false);
       fetchDevices();
-      showToast(isNewApproval ? "Device approved" : "Configuration saved", "success");
+      showToast(isNewApproval ? t('toast.deviceApproved') : t('toast.configSaved'), "success");
     } catch (error) {
-      showToast(`Error saving configuration: ${error.message}`, "error");
+      showToast(t('toast.configSaveError', { error: error.message }), "error");
     }
   };
 
@@ -163,23 +165,23 @@ export default function App() {
     } catch (error) {
       console.error(`Control Error for ${id}:`, error.message);
       setDeviceStatus(prev => ({ ...prev, [id]: currentStatus }));
-      showToast(`Failed to control device: ${error.message}`, "error");
+      showToast(t('toast.controlError', { error: error.message }), "error");
     }
   };
 
   const deleteDevice = (deviceId) => {
     setGlobalConfirm({
       isOpen: true,
-      title: 'Delete Node?',
-      message: `Are you sure you want to permanently delete node:\n${deviceId}?`,
+      title: t('modals.confirm.deleteNodeTitle'),
+      message: t('modals.confirm.deleteNodeMsg', { deviceId }),
       onConfirm: async () => {
         try {
           const res = await authFetch(`/devices/${deviceId}`, { method: 'DELETE' });
           if (!res.ok) throw new Error("Failed to delete device");
           fetchDevices();
-          showToast("Device deleted successfully", "success");
+          showToast(t('toast.deviceDeleted'), "success");
         } catch (error) {
-          showToast(`Failed to delete device: ${error.message}`, "error");
+          showToast(t('toast.deviceDeleteError', { error: error.message }), "error");
         } finally {
           setGlobalConfirm({ isOpen: false });
         }
@@ -190,7 +192,7 @@ export default function App() {
   const handleSaveClass = () => {
     setIsAddClassOpen(false);
     setScheduleRefreshCount(prev => prev + 1);
-    showToast("Class schedule saved", "success");
+    showToast(t('toast.classSaved'), "success");
   };
 
   // ==========================================
@@ -199,7 +201,7 @@ export default function App() {
   if (isAuthLoading) {
     return (
       <div className="min-h-dvh bg-slate-900 flex items-center justify-center text-slate-300 text-sm">
-        Verifying session...
+        {t('nav.verifyingSession')}
       </div>
     );
   }
@@ -231,24 +233,34 @@ export default function App() {
             >
               <Menu size={22} />
             </button>
-            <h2 className="text-lg sm:text-xl font-semibold capitalize truncate">{effectiveTab}</h2>
+            <h2 className="text-lg sm:text-xl font-semibold capitalize truncate">{t(`nav.${effectiveTab}`)}</h2>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={toggleLang}
+              title={lang === 'en' ? 'เปลี่ยนเป็นภาษาไทย' : 'Switch to English'}
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors"
+            >
+              <Languages size={14} className="text-blue-600 shrink-0" />
+              <span>{lang === 'en' ? 'TH' : 'EN'}</span>
+            </button>
+
             {!isAdmin && (
               <div
                 className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200"
-                title="Read-Only Mode"
+                title={t('nav.readOnlyMode')}
               >
                 <Eye size={14} className="shrink-0" />
-                <span className="hidden sm:inline">Read-Only Mode</span>
-                <span className="sm:hidden">View</span>
+                <span className="hidden sm:inline">{t('nav.readOnlyMode')}</span>
+                <span className="sm:hidden">{t('nav.viewMode')}</span>
               </div>
             )}
             <div className={`flex items-center px-2.5 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-medium border whitespace-nowrap ${isBackendOnline ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
               <span className={`w-2 h-2 rounded-full mr-1.5 sm:mr-2 shrink-0 ${isBackendOnline ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></span>
-              <span className="hidden sm:inline">{isBackendOnline ? 'Platform Online' : 'Backend Disconnected'}</span>
-              <span className="sm:hidden">{isBackendOnline ? 'Online' : 'Offline'}</span>
+              <span className="hidden sm:inline">{isBackendOnline ? t('nav.platformOnline') : t('nav.backendDisconnected')}</span>
+              <span className="sm:hidden">{isBackendOnline ? t('common.online') : t('common.offline')}</span>
             </div>
           </div>
         </header>
@@ -265,8 +277,8 @@ export default function App() {
           ) : effectiveTab === 'automation' ? (
             <div className="max-w-7xl mx-auto space-y-6">
               <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-800 mb-2">Automation & Schedules</h3>
-                <p className="text-sm sm:text-base text-slate-500 mb-6">Manage sensor conditions and timetables for automated device control.</p>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-800 mb-2">{t('automation.title')}</h3>
+                <p className="text-sm sm:text-base text-slate-500 mb-6">{t('automation.subtitle')}</p>
                 <ScheduleManager
                   roomsList={roomsList}
                   onAddClick={() => setIsAddClassOpen(true)}

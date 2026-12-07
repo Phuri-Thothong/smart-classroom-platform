@@ -5,16 +5,17 @@ import ConfirmModal from './ConfirmModal';
 import BlocklistModal from './BlocklistModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
 
 const BKK_TZ = 'Asia/Bangkok';
 
-const METRIC_CONFIG = {
-  power: { label: 'Power (W)', name: 'Power (W)', color: '#3b82f6' },
-  presence: { label: 'Presence', name: 'Presence', color: '#10b981' },
-  temperature: { label: 'Temp (°C)', name: 'Temp (°C)', color: '#ef4444' },
-  humidity: { label: 'Hum (%)', name: 'Humidity (%)', color: '#0ea5e9' },
-  light_lux: { label: 'Light (Lux)', name: 'Light (Lux)', color: '#eab308' },
+const METRIC_COLORS = {
+  power: '#3b82f6',
+  presence: '#10b981',
+  temperature: '#ef4444',
+  humidity: '#0ea5e9',
+  light_lux: '#eab308',
 };
 
 const DEVICE_TYPE_TABS = ['All', 'Lighting', 'Air Control', 'Sensors', 'Energy'];
@@ -34,18 +35,18 @@ function formatBkkDateTime(date, options = {}) {
   return date.toLocaleString('en-GB', { timeZone: BKK_TZ, hour12: false, ...options });
 }
 
-function formatRelativeTime(ts) {
+function formatRelativeTime(ts, t) {
   const date = parseBangkokDate(ts);
-  if (!date) return 'No data';
+  if (!date) return t('dashboard.noData');
   const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (diffSec < 10) return 'Just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 10) return t('dashboard.justNow');
+  if (diffSec < 60) return t('dashboard.sAgo', { n: diffSec });
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return t('dashboard.mAgo', { n: diffMin });
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
+  if (diffHr < 24) return t('dashboard.hAgo', { n: diffHr });
   const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
+  return t('dashboard.dAgo', { n: diffDay });
 }
 
 function parsePresenceValue(sensorData) {
@@ -90,14 +91,14 @@ export default function DashboardTab({
     title: '',
     message: '',
     type: 'danger',
-    confirmText: 'Confirm',
+    confirmText: '',
     onConfirm: () => {}
   });
 
   const { showToast } = useToast();
   const { isAdmin } = useAuth();
+  const { t } = useLanguage();
 
-  // คำนวณรายการอุปกรณ์แบบ Derived State (ไม่ต้องใช้ useEffect + setState)
   const liveDevices = useMemo(() => {
     const source = manualSync.baseDevices === devices && manualSync.data ? manualSync.data : devices;
     return source.map(d =>
@@ -277,10 +278,10 @@ export default function DashboardTab({
         const hasLight = gpio.has_light !== undefined ? gpio.has_light === 1 : true;
 
         if (hasDht) {
-          const t = toFiniteNum(tel.temperature);
-          const h = toFiniteNum(tel.humidity);
-          if (t !== null) temps.push(t);
-          if (h !== null) humidities.push(h);
+          const tVal = toFiniteNum(tel.temperature);
+          const hVal = toFiniteNum(tel.humidity);
+          if (tVal !== null) temps.push(tVal);
+          if (hVal !== null) humidities.push(hVal);
         }
         if (hasLight) {
           const lx = toFiniteNum(tel.light_lux ?? tel.lux);
@@ -404,9 +405,9 @@ export default function DashboardTab({
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      showToast(`Exported CSV for ${activeGraphNode}`, 'success');
+      showToast(t('toast.csvExported', { node: activeGraphNode }), 'success');
     } catch {
-      showToast('Failed to export CSV', 'error');
+      showToast(t('toast.csvExportError'), 'error');
     } finally {
       setIsExporting(false);
     }
@@ -458,19 +459,19 @@ export default function DashboardTab({
   const handleReject = (deviceId) => {
     setModalState({
       isOpen: true,
-      title: 'Reject Device',
-      message: `Are you sure you want to REJECT ${deviceId}?\nThis will block the device from the system.`,
+      title: t('modals.confirm.rejectDeviceTitle'),
+      message: t('modals.confirm.rejectDeviceMsg', { deviceId }),
       type: 'danger',
-      confirmText: 'Yes, Reject',
+      confirmText: t('modals.confirm.yesReject'),
       onConfirm: () => {
         authFetch(`/devices/${deviceId}/reject`, { method: 'POST' })
           .then(res => {
             if (!res.ok) throw new Error('Reject failed');
             refreshDevicesNow();
             fetchTelemetryAndLogs();
-            showToast(`Device ${deviceId} has been rejected.`, 'success');
+            showToast(t('toast.deviceRejected', { id: deviceId }), 'success');
           })
-          .catch(() => showToast('Failed to reject device', 'error'));
+          .catch(() => showToast(t('toast.deviceRejectError'), 'error'));
         setModalState(prev => ({ ...prev, isOpen: false }));
       }
     });
@@ -479,25 +480,27 @@ export default function DashboardTab({
   const handleFactoryReset = (deviceId) => {
     setModalState({
       isOpen: true,
-      title: 'Factory Reset Hardware',
-      message: `WARNING: This will wipe the hardware memory of ${deviceId} and remove it from the platform. Continue?`,
+      title: t('modals.confirm.factoryResetTitle'),
+      message: t('modals.confirm.factoryResetMsg', { deviceId }),
       type: 'warning',
-      confirmText: 'Yes, Reset',
+      confirmText: t('modals.confirm.yesReset'),
       onConfirm: () => {
         authFetch(`/devices/${deviceId}/factory-reset`, { method: 'POST' })
           .then(res => {
             if (!res.ok) throw new Error('Reset failed');
             refreshDevicesNow();
             fetchTelemetryAndLogs();
-            showToast(`Factory reset command sent to ${deviceId}`, 'success');
+            showToast(t('toast.factoryResetSent', { id: deviceId }), 'success');
           })
-          .catch(() => showToast('Failed to execute factory reset', 'error'));
+          .catch(() => showToast(t('toast.factoryResetError'), 'error'));
         setModalState(prev => ({ ...prev, isOpen: false }));
       }
     });
   };
 
-  const activeMetricCfg = METRIC_CONFIG[activeMetric] || METRIC_CONFIG.power;
+  const metricKey = activeMetric || 'power';
+  const activeMetricColor = METRIC_COLORS[metricKey] || METRIC_COLORS.power;
+  const activeMetricLabel = t(`dashboard.metricLabels.${metricKey}`);
   const isPresenceChart = activeMetric === 'presence';
 
   return (
@@ -508,15 +511,17 @@ export default function DashboardTab({
         {/* Card 1: Online Devices */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Online Devices</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">{t('kpi.onlineDevices')}</p>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-2xl font-bold text-slate-800">{kpiStats.onlineCount}</span>
               <span className="text-sm font-medium text-slate-400">/ {kpiStats.approvedCount}</span>
             </div>
             <p className="text-xs text-slate-400 mt-1 truncate">
               {kpiStats.pendingCount > 0
-                ? `${kpiStats.pendingCount} pending setup`
-                : selectedRoom === 'All' ? 'Across all rooms' : `In Room ${selectedRoom}`}
+                ? t('kpi.pendingSetup', { count: kpiStats.pendingCount })
+                : selectedRoom === 'All'
+                  ? t('kpi.acrossAllRooms')
+                  : t('kpi.inRoom', { room: selectedRoom })}
             </p>
           </div>
           <div className="p-2.5 sm:p-3 rounded-xl bg-blue-50 text-blue-600 shrink-0">
@@ -527,15 +532,15 @@ export default function DashboardTab({
         {/* Card 2: Occupied Rooms */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Occupied Rooms</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">{t('kpi.occupiedRooms')}</p>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-2xl font-bold text-slate-800">{kpiStats.occupiedRooms.length}</span>
               <span className="text-sm font-medium text-slate-400">/ {kpiStats.totalRoomsCount}</span>
             </div>
             <p className="text-xs text-slate-400 mt-1 truncate">
               {kpiStats.occupiedRooms.length > 0
-                ? `Active: ${kpiStats.occupiedRooms.join(', ')}`
-                : kpiStats.onlineRadarCount > 0 ? 'All monitored vacant' : 'No online radar'}
+                ? t('kpi.activeRooms', { rooms: kpiStats.occupiedRooms.join(', ') })
+                : kpiStats.onlineRadarCount > 0 ? t('kpi.allVacant') : t('kpi.noOnlineRadar')}
             </p>
           </div>
           <div className={`p-2.5 sm:p-3 rounded-xl shrink-0 ${kpiStats.occupiedRooms.length > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
@@ -546,7 +551,7 @@ export default function DashboardTab({
         {/* Card 3: Average Temperature */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Avg. Temperature</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">{t('kpi.avgTemp')}</p>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-2xl font-bold text-slate-800">
                 {kpiStats.avgTemp !== null ? kpiStats.avgTemp.toFixed(1) : '--'}
@@ -555,8 +560,12 @@ export default function DashboardTab({
             </div>
             <p className="text-xs text-slate-400 mt-1 truncate">
               {kpiStats.avgHumidity !== null
-                ? `Humidity: ${kpiStats.avgHumidity.toFixed(0)}% (${kpiStats.tempSensorCount} sensor${kpiStats.tempSensorCount > 1 ? 's' : ''})`
-                : 'No online DHT sensor'}
+                ? t('kpi.humiditySummary', {
+                    hum: kpiStats.avgHumidity.toFixed(0),
+                    count: kpiStats.tempSensorCount,
+                    s: kpiStats.tempSensorCount > 1 ? 's' : ''
+                  })
+                : t('kpi.noOnlineDht')}
             </p>
           </div>
           <div className="p-2.5 sm:p-3 rounded-xl bg-rose-50 text-rose-500 shrink-0">
@@ -567,7 +576,7 @@ export default function DashboardTab({
         {/* Card 4: Average Illuminance */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Avg. Illuminance</p>
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">{t('kpi.avgLux')}</p>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-2xl font-bold text-slate-800">
                 {kpiStats.avgLux !== null ? Math.round(kpiStats.avgLux) : '--'}
@@ -576,8 +585,11 @@ export default function DashboardTab({
             </div>
             <p className="text-xs text-slate-400 mt-1 truncate">
               {kpiStats.lightSensorCount > 0
-                ? `From ${kpiStats.lightSensorCount} online sensor${kpiStats.lightSensorCount > 1 ? 's' : ''}`
-                : 'No online light sensor'}
+                ? t('kpi.fromSensors', {
+                    count: kpiStats.lightSensorCount,
+                    s: kpiStats.lightSensorCount > 1 ? 's' : ''
+                  })
+                : t('kpi.noOnlineLight')}
             </p>
           </div>
           <div className="p-2.5 sm:p-3 rounded-xl bg-amber-50 text-amber-500 shrink-0">
@@ -593,7 +605,7 @@ export default function DashboardTab({
             <div className="bg-blue-100 p-1.5 rounded-lg text-blue-600">
               <Power size={18} />
             </div>
-            <h3 className="text-base sm:text-lg font-semibold text-slate-800">Quick Controls</h3>
+            <h3 className="text-base sm:text-lg font-semibold text-slate-800">{t('dashboard.quickControls')}</h3>
           </div>
 
           <div className="space-y-3 sm:space-y-4">
@@ -607,8 +619,8 @@ export default function DashboardTab({
                   >
                     <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2 min-w-0">
                       <div className={`w-2 h-2 rounded-full shrink-0 ${isExpanded ? 'bg-blue-500' : 'bg-slate-400'}`}></div>
-                      <span className="truncate">Room: {room}</span>
-                      <span className="text-xs font-normal text-slate-500 shrink-0">({devicesInRoom.length} devices)</span>
+                      <span className="truncate">{t('common.room')}: {room === 'Unassigned' ? t('dashboard.unassigned') : room}</span>
+                      <span className="text-xs font-normal text-slate-500 shrink-0">({t('dashboard.devicesCount', { count: devicesInRoom.length })})</span>
                     </h4>
                     <ChevronDown size={18} className={`text-slate-400 shrink-0 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
                   </div>
@@ -629,7 +641,7 @@ export default function DashboardTab({
                                 type="button"
                                 onClick={() => handleToggle(device.node_id, isOn)}
                                 disabled={isOffline || !isAdmin}
-                                title={!isAdmin ? 'Admin access required to control devices' : undefined}
+                                title={!isAdmin ? t('dashboard.adminRequiredControl') : undefined}
                                 className={`w-11 h-6 rounded-full relative flex items-center transition-colors duration-300 focus:outline-none ${isOn && !isOffline ? 'bg-blue-600' : 'bg-slate-300'} ${isOffline || !isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
                               >
                                 <div className={`w-4 h-4 bg-white rounded-full shadow-md transform transition-transform duration-300 ${isOn && !isOffline ? 'translate-x-6' : 'translate-x-1'}`}></div>
@@ -640,7 +652,7 @@ export default function DashboardTab({
                               <div className="flex justify-between items-center mt-1 gap-2">
                                 <span className="text-xs text-slate-400 font-mono truncate">{device.node_id.substring(0, 8)}</span>
                                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${isOn && !isOffline ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
-                                  {isOffline ? 'OFFLINE' : isOn ? 'ON' : 'OFF'}
+                                  {isOffline ? t('common.offline').toUpperCase() : isOn ? t('dashboard.on') : t('dashboard.off')}
                                 </span>
                               </div>
                             </div>
@@ -663,8 +675,8 @@ export default function DashboardTab({
         <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col max-h-135 lg:max-h-none lg:h-120">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h3 className="text-base sm:text-lg font-semibold text-slate-800">Device Management</h3>
-              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">Total: {filteredDevices.length}</span>
+              <h3 className="text-base sm:text-lg font-semibold text-slate-800">{t('dashboard.deviceMgmt')}</h3>
+              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">{t('dashboard.totalCount', { count: filteredDevices.length })}</span>
             </div>
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <Filter size={16} className="text-slate-400 shrink-0" />
@@ -673,16 +685,16 @@ export default function DashboardTab({
                 className="flex-1 sm:flex-none min-w-0 text-sm border border-slate-200 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-2.5 sm:px-3 py-1.5 outline-none sm:max-w-xs"
               >
                 {uniqueRooms.map(room => (
-                  <option key={room} value={room}>{room === 'All' ? 'All Rooms' : `Room ${room}`}</option>
+                  <option key={room} value={room}>{room === 'All' ? t('common.allRooms') : `${t('common.room')} ${room}`}</option>
                 ))}
               </select>
               {isAdmin && (
                 <div className="flex items-center gap-1 border-l pl-2 border-slate-200 shrink-0">
-                  <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title="View Blocklist">
+                  <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
                     <ShieldAlert size={18} />
                   </button>
-                  <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="Add Room"><Plus size={18} /></button>
-                  <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title="Manage Rooms"><Edit3 size={18} /></button>
+                  <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title={t('dashboard.addRoom')}><Plus size={18} /></button>
+                  <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title={t('dashboard.manageRooms')}><Edit3 size={18} /></button>
                 </div>
               )}
             </div>
@@ -695,7 +707,7 @@ export default function DashboardTab({
                 key={type} onClick={() => setSelectedType(type)}
                 className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${selectedType === type ? 'border-blue-500 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
               >
-                {type}
+                {t(`dashboard.tabs.${type}`)}
               </button>
             ))}
           </div>
@@ -704,7 +716,7 @@ export default function DashboardTab({
             {/* Mobile Card List (< md) */}
             <div className="md:hidden divide-y divide-slate-100">
               {filteredDevices.length === 0 ? (
-                <div className="text-center py-8 text-sm text-slate-400">No devices match your filter</div>
+                <div className="text-center py-8 text-sm text-slate-400">{t('dashboard.noDevicesMatch')}</div>
               ) : (
                 filteredDevices.map(device => {
                   const isPending = device.status === 'pending';
@@ -715,8 +727,8 @@ export default function DashboardTab({
                   const dotColor = isOffline ? 'bg-slate-400' : 'bg-emerald-500';
                   const lastSeenDate = parseBangkokDate(device.last_seen);
                   const lastSeenTooltip = lastSeenDate
-                    ? `Last seen: ${formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })} (UTC+7)`
-                    : 'No telemetry received yet';
+                    ? t('dashboard.lastSeen', { time: formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) })
+                    : t('dashboard.noTelemetry');
 
                   return (
                     <div key={`m-${device.node_id}`} className={`p-3.5 space-y-2.5 ${isOffline ? 'opacity-75' : ''}`}>
@@ -733,7 +745,7 @@ export default function DashboardTab({
                               {device.room_id ? (
                                 <span className="font-medium text-slate-500">{device.room_id}</span>
                               ) : (
-                                <span className="italic text-amber-600">Unassigned</span>
+                                <span className="italic text-amber-600">{t('dashboard.unassigned')}</span>
                               )}
                             </div>
                           </div>
@@ -742,16 +754,16 @@ export default function DashboardTab({
                         <div className="shrink-0 flex flex-col items-end gap-1">
                           {isPending ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                              <span className="w-1.5 h-1.5 rounded-full mr-1 bg-amber-500"></span>Pending
+                              <span className="w-1.5 h-1.5 rounded-full mr-1 bg-amber-500"></span>{t('dashboard.pendingShort')}
                             </span>
                           ) : (
                             <>
                               <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${badgeColor}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full mr-1 ${dotColor}`}></span>{isOffline ? 'Offline' : 'Online'}
+                                <span className={`w-1.5 h-1.5 rounded-full mr-1 ${dotColor}`}></span>{isOffline ? t('common.offline') : t('common.online')}
                               </span>
                               <span className="inline-flex items-center gap-1 text-[10px] text-slate-400" title={lastSeenTooltip}>
                                 <Clock size={10} />
-                                {formatRelativeTime(device.last_seen)}
+                                {formatRelativeTime(device.last_seen, t)}
                               </span>
                             </>
                           )}
@@ -767,19 +779,19 @@ export default function DashboardTab({
                           isPending ? (
                             <div className="flex items-center gap-1.5">
                               <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
-                                <X size={14} className="mr-1" /> Reject
+                                <X size={14} className="mr-1" /> {t('dashboard.reject')}
                               </button>
                               <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
-                                <CheckCircle size={14} className="mr-1" /> Approve
+                                <CheckCircle size={14} className="mr-1" /> {t('dashboard.approve')}
                               </button>
                             </div>
                           ) : (
                             <div className="flex items-center gap-1">
-                              <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title="Settings"><Settings size={16} /></button>
-                              <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title="Factory Reset (Wipe Hardware)">
+                              <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
+                              <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
                                 <RotateCcw size={16} />
                               </button>
-                              <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title="Soft Delete"><Trash2 size={16} /></button>
+                              <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
                             </div>
                           )
                         )}
@@ -795,15 +807,15 @@ export default function DashboardTab({
               <table className="w-full text-left border-collapse relative">
                 <thead className="sticky top-0 bg-slate-50/95 backdrop-blur z-10 shadow-sm">
                   <tr className="text-slate-500 text-xs uppercase tracking-wider">
-                    <th className="p-3.5 font-medium">Device Info</th>
-                    <th className="p-3.5 font-medium">Type</th>
-                    <th className="p-3.5 font-medium">Status</th>
-                    {isAdmin && <th className="p-3.5 font-medium text-right">Manage</th>}
+                    <th className="p-3.5 font-medium">{t('dashboard.deviceInfo')}</th>
+                    <th className="p-3.5 font-medium">{t('dashboard.type')}</th>
+                    <th className="p-3.5 font-medium">{t('common.status')}</th>
+                    {isAdmin && <th className="p-3.5 font-medium text-right">{t('common.manage')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredDevices.length === 0 ? (
-                    <tr><td colSpan={isAdmin ? 4 : 3} className="text-center py-8 text-slate-400">No devices match your filter</td></tr>
+                    <tr><td colSpan={isAdmin ? 4 : 3} className="text-center py-8 text-slate-400">{t('dashboard.noDevicesMatch')}</td></tr>
                   ) : (
                     filteredDevices.map(device => {
                       const isPending = device.status === 'pending';
@@ -814,8 +826,8 @@ export default function DashboardTab({
                       const dotColor = isOffline ? 'bg-slate-400' : 'bg-emerald-500';
                       const lastSeenDate = parseBangkokDate(device.last_seen);
                       const lastSeenTooltip = lastSeenDate
-                        ? `Last seen: ${formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })} (UTC+7)`
-                        : 'No telemetry received yet';
+                        ? t('dashboard.lastSeen', { time: formatBkkDateTime(lastSeenDate, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) })
+                        : t('dashboard.noTelemetry');
 
                       return (
                         <tr key={device.node_id} className={`hover:bg-slate-50 transition-colors ${isOffline ? 'opacity-70' : ''}`}>
@@ -829,7 +841,7 @@ export default function DashboardTab({
                                   {device.room_id ? (
                                     <><span className="shrink-0">•</span><span className="font-medium text-slate-500 truncate">{device.room_id}</span></>
                                   ) : (
-                                    <><span className="shrink-0">•</span><span className="italic text-amber-600">Unassigned</span></>
+                                    <><span className="shrink-0">•</span><span className="italic text-amber-600">{t('dashboard.unassigned')}</span></>
                                   )}
                                 </div>
                               </div>
@@ -841,19 +853,19 @@ export default function DashboardTab({
                           <td className="p-3.5 whitespace-nowrap">
                             {isPending ? (
                               <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                                <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-amber-500"></span>Pending Setup
+                                <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-amber-500"></span>{t('dashboard.pendingSetup')}
                               </span>
                             ) : (
                               <div className="flex flex-col items-start gap-1">
                                 <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${badgeColor}`}>
-                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${dotColor}`}></span>{isOffline ? 'Offline' : 'Online'}
+                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${dotColor}`}></span>{isOffline ? t('common.offline') : t('common.online')}
                                 </span>
                                 <span
                                   className="inline-flex items-center gap-1 text-[10px] text-slate-400 pl-0.5"
                                   title={lastSeenTooltip}
                                 >
                                   <Clock size={10} />
-                                  {formatRelativeTime(device.last_seen)}
+                                  {formatRelativeTime(device.last_seen, t)}
                                 </span>
                               </div>
                             )}
@@ -862,20 +874,20 @@ export default function DashboardTab({
                             <td className="p-3.5 text-right whitespace-nowrap">
                               {isPending ? (
                                 <div className="flex justify-end items-center gap-1.5">
-                                  <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title="Reject Device">
-                                    <X size={14} className="mr-1" /> Reject
+                                  <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title={t('dashboard.reject')}>
+                                    <X size={14} className="mr-1" /> {t('dashboard.reject')}
                                   </button>
                                   <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
-                                    <CheckCircle size={14} className="mr-1.5" /> Approve
+                                    <CheckCircle size={14} className="mr-1.5" /> {t('dashboard.approve')}
                                   </button>
                                 </div>
                               ) : (
                                 <div className="flex justify-end space-x-1">
-                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title="Settings"><Settings size={16} /></button>
-                                  <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title="Factory Reset (Wipe Hardware)">
+                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
+                                  <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
                                     <RotateCcw size={16} />
                                   </button>
-                                  <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title="Soft Delete"><Trash2 size={16} /></button>
+                                  <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
                                 </div>
                               )}
                             </td>
@@ -895,15 +907,15 @@ export default function DashboardTab({
 
           {/* SYSTEM ALERTS */}
           <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col shrink-0 min-h-36">
-            <h3 className="text-base font-semibold text-slate-800 mb-2">System Alerts</h3>
+            <h3 className="text-base font-semibold text-slate-800 mb-2">{t('dashboard.systemAlerts')}</h3>
             <div className={`flex-1 flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-4
               ${offlineGatewaysCount > 0 ? 'border-red-500 bg-red-50' : offlineCount > 0 ? 'border-orange-300 bg-orange-50/50' : 'border-emerald-200 bg-emerald-50/50'}`}
             >
               {offlineGatewaysCount > 0 ? (
                 <div className="text-center w-full">
                   <ServerCrash className="mx-auto text-red-600 mb-1 animate-pulse" size={24} />
-                  <p className="text-xs font-bold text-red-700">CRITICAL ERROR</p>
-                  <p className="text-[11px] font-semibold text-red-600 mb-1">{offlineGatewaysCount} Gateway(s) Offline</p>
+                  <p className="text-xs font-bold text-red-700">{t('dashboard.criticalError')}</p>
+                  <p className="text-[11px] font-semibold text-red-600 mb-1">{t('dashboard.gatewaysOffline', { count: offlineGatewaysCount })}</p>
                   <div className="text-[10px] text-red-500 font-mono bg-white/60 rounded px-2 py-1 mt-1 inline-block max-w-full break-all">
                     {offlineGateways.join(', ')}
                   </div>
@@ -911,17 +923,17 @@ export default function DashboardTab({
               ) : offlineCount > 0 ? (
                 <div className="text-center w-full">
                   <ServerCrash className="mx-auto text-orange-500 mb-1" size={24} />
-                  <p className="text-xs font-bold text-orange-700">{offlineCount} Device(s) Offline</p>
+                  <p className="text-xs font-bold text-orange-700">{t('dashboard.devicesOffline', { count: offlineCount })}</p>
                   <div className="text-[10px] text-orange-600 font-mono bg-white/60 rounded px-2 py-1 mt-1 inline-block text-left max-w-full truncate">
                     {offlineNodes.slice(0, 3).join(', ')}
-                    {offlineNodes.length > 3 ? ` +${offlineNodes.length - 3} more` : ''}
+                    {offlineNodes.length > 3 ? ` ${t('dashboard.moreCount', { count: offlineNodes.length - 3 })}` : ''}
                   </div>
                 </div>
               ) : (
                 <div className="text-center">
                   <CheckCircle className="mx-auto text-emerald-500 mb-1" size={24} />
-                  <p className="text-xs font-bold text-emerald-700">System Healthy</p>
-                  <p className="text-[10px] font-medium text-emerald-600 mt-0.5">All devices are online.</p>
+                  <p className="text-xs font-bold text-emerald-700">{t('dashboard.systemHealthy')}</p>
+                  <p className="text-[10px] font-medium text-emerald-600 mt-0.5">{t('dashboard.allDevicesOnline')}</p>
                 </div>
               )}
             </div>
@@ -932,24 +944,26 @@ export default function DashboardTab({
             <div className="flex items-center justify-between gap-2 mb-3 border-b border-slate-700 pb-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <Terminal size={16} className="text-emerald-400 shrink-0" />
-                <h3 className="text-sm font-semibold text-slate-100 truncate">System Activity Log</h3>
+                <h3 className="text-sm font-semibold text-slate-100 truncate">{t('dashboard.systemLogs')}</h3>
               </div>
               <select
                 value={logFilter}
                 onChange={(e) => setLogFilter(e.target.value)}
                 className="bg-slate-800 text-slate-300 text-[10px] uppercase font-bold border border-slate-700 rounded px-2 py-1 outline-none cursor-pointer hover:border-slate-500 transition-colors shrink-0"
               >
-                <option value="ALL">All Logs</option>
-                <option value="MANUAL">Manual Only</option>
-                <option value="RULE">Rules Only</option>
-                <option value="SCHEDULE">Schedules Only</option>
-                <option value="SYSTEM">System Only</option>
+                <option value="ALL">{t('dashboard.logFilters.ALL')}</option>
+                <option value="MANUAL">{t('dashboard.logFilters.MANUAL')}</option>
+                <option value="RULE">{t('dashboard.logFilters.RULE')}</option>
+                <option value="SCHEDULE">{t('dashboard.logFilters.SCHEDULE')}</option>
+                <option value="SYSTEM">{t('dashboard.logFilters.SYSTEM')}</option>
               </select>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2 custom-scrollbar pr-1 min-h-0">
               {filteredLogs.length === 0 ? (
-                <div className="text-xs text-slate-500 text-center mt-4 font-mono">No {logFilter !== 'ALL' ? logFilter : ''} activities found...</div>
+                <div className="text-xs text-slate-500 text-center mt-4 font-mono">
+                  {t('dashboard.noActivities', { filter: logFilter !== 'ALL' ? ` (${t(`dashboard.logFilters.${logFilter}`)})` : '' })}
+                </div>
               ) : (
                 filteredLogs.map(log => (
                   <div key={log.id} className="text-[11px] font-mono border-l-2 border-slate-700 pl-2.5 py-0.5 hover:bg-slate-800/50 transition-colors rounded-r-md">
@@ -973,10 +987,10 @@ export default function DashboardTab({
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6 w-full">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 sm:gap-4 mb-5 sm:mb-6">
           <div className="flex items-center gap-2.5">
-            <h3 className="text-base sm:text-lg font-semibold text-slate-800">Telemetry Data</h3>
+            <h3 className="text-base sm:text-lg font-semibold text-slate-800">{t('dashboard.telemetryData')}</h3>
             {displayedTelemetryData.length > 0 && (
               <span className="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
-                {displayedTelemetryData.length} points
+                {t('dashboard.pointsCount', { count: displayedTelemetryData.length })}
               </span>
             )}
           </div>
@@ -989,12 +1003,12 @@ export default function DashboardTab({
               disabled={availableMetrics.length === 0}
               className="w-full lg:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-3 py-1.5 outline-none font-semibold text-slate-700 disabled:opacity-50"
             >
-              {availableMetrics.includes('power') && <option value="power">⚡ Power (Watts)</option>}
-              {availableMetrics.includes('presence') && <option value="presence">👤 Presence (Radar)</option>}
-              {availableMetrics.includes('temperature') && <option value="temperature">🌡️ Temperature (°C)</option>}
-              {availableMetrics.includes('humidity') && <option value="humidity">💧 Humidity (%)</option>}
-              {availableMetrics.includes('light_lux') && <option value="light_lux">☀️ Light (Lux)</option>}
-              {availableMetrics.length === 0 && <option value="">No Sensors Available</option>}
+              {availableMetrics.includes('power') && <option value="power">{t('dashboard.metrics.power')}</option>}
+              {availableMetrics.includes('presence') && <option value="presence">{t('dashboard.metrics.presence')}</option>}
+              {availableMetrics.includes('temperature') && <option value="temperature">{t('dashboard.metrics.temperature')}</option>}
+              {availableMetrics.includes('humidity') && <option value="humidity">{t('dashboard.metrics.humidity')}</option>}
+              {availableMetrics.includes('light_lux') && <option value="light_lux">{t('dashboard.metrics.light_lux')}</option>}
+              {availableMetrics.length === 0 && <option value="">{t('dashboard.metrics.noSensors')}</option>}
             </select>
 
             {/* 2. Dropdown เลือกโหนด */}
@@ -1005,7 +1019,7 @@ export default function DashboardTab({
               className="w-full lg:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-slate-200 px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {graphNodes.length === 0 ? (
-                <option value="">No Compatible Node Found</option>
+                <option value="">{t('dashboard.noCompatibleNode')}</option>
               ) : (
                 graphNodes.map(d => <option key={d.node_id} value={d.node_id}>{d.device_name || d.node_id}</option>)
               )}
@@ -1018,15 +1032,15 @@ export default function DashboardTab({
               disabled={graphNodes.length === 0}
               className="w-full lg:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-slate-200 px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <optgroup label="By Points">
-                <option value="20">Latest 20 points</option>
-                <option value="50">Latest 50 points</option>
-                <option value="100">Latest 100 points</option>
+              <optgroup label={t('dashboard.byPoints')}>
+                <option value="20">{t('dashboard.latestPoints', { count: 20 })}</option>
+                <option value="50">{t('dashboard.latestPoints', { count: 50 })}</option>
+                <option value="100">{t('dashboard.latestPoints', { count: 100 })}</option>
               </optgroup>
-              <optgroup label="By Time Range">
-                <option value="1h">Last 1 Hour</option>
-                <option value="24h">Last 24 Hours</option>
-                <option value="7d">Last 7 Days</option>
+              <optgroup label={t('dashboard.byTimeRange')}>
+                <option value="1h">{t('dashboard.last1h')}</option>
+                <option value="24h">{t('dashboard.last24h')}</option>
+                <option value="7d">{t('dashboard.last7d')}</option>
               </optgroup>
             </select>
 
@@ -1036,10 +1050,10 @@ export default function DashboardTab({
               onClick={handleExportCsv}
               disabled={!activeGraphNode || isExporting}
               className="w-full lg:w-auto inline-flex items-center justify-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Export all sensor data of this node to CSV"
+              title={t('dashboard.exportCsv')}
             >
               <Download size={15} />
-              {isExporting ? 'Exporting...' : 'Export CSV'}
+              {isExporting ? t('dashboard.exporting') : t('dashboard.exportCsv')}
             </button>
           </div>
         </div>
@@ -1048,12 +1062,12 @@ export default function DashboardTab({
           {graphNodes.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-slate-400 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50 p-4 text-center">
               <AlertTriangle className="text-amber-500 mb-2" size={28} />
-              <p className="text-sm font-medium text-slate-600">No Target Node Found</p>
-              <p className="text-xs text-slate-400 mt-1">Please onboard an equipment that supports this telemetry metric.</p>
+              <p className="text-sm font-medium text-slate-600">{t('dashboard.noTargetNode')}</p>
+              <p className="text-xs text-slate-400 mt-1">{t('dashboard.noTargetNodeHint')}</p>
             </div>
           ) : !activeGraphNode || displayedTelemetryData.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-400 border-2 border-dashed border-slate-100 rounded-lg text-sm">
-              Waiting for telemetry data stream...
+              {t('dashboard.waitingTelemetry')}
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
@@ -1067,7 +1081,7 @@ export default function DashboardTab({
                   tick={{ fill: '#94a3b8', fontSize: 11 }}
                   dy={15}
                   label={{
-                    value: timeRange === '7d' ? 'Date & Time (UTC+7)' : 'Time (UTC+7)',
+                    value: timeRange === '7d' ? t('dashboard.dateTimeAxis') : t('dashboard.timeAxis'),
                     position: 'insideBottom',
                     offset: -15,
                     fill: '#64748b',
@@ -1081,13 +1095,13 @@ export default function DashboardTab({
                   tickLine={false}
                   domain={isPresenceChart ? [0, 1] : ['auto', 'auto']}
                   ticks={isPresenceChart ? [0, 1] : undefined}
-                  tickFormatter={isPresenceChart ? (v) => (v === 1 ? 'Occupied' : 'Vacant') : undefined}
+                  tickFormatter={isPresenceChart ? (v) => (v === 1 ? t('dashboard.occupied') : t('dashboard.vacant')) : undefined}
                   tick={{ fill: '#94a3b8', fontSize: 11 }}
                   label={
                     isPresenceChart
                       ? undefined
                       : {
-                          value: activeMetricCfg.label,
+                          value: activeMetricLabel,
                           angle: -90,
                           position: 'insideLeft',
                           offset: 12,
@@ -1101,7 +1115,7 @@ export default function DashboardTab({
                 <Tooltip
                   labelFormatter={(_, payload) => payload?.[0]?.payload?.fullTime || ''}
                   formatter={(val, name) => [
-                    isPresenceChart ? (val === 1 ? 'Occupied (1)' : 'Vacant (0)') : val,
+                    isPresenceChart ? (val === 1 ? t('dashboard.occupiedVal') : t('dashboard.vacantVal')) : val,
                     name,
                   ]}
                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
@@ -1109,8 +1123,8 @@ export default function DashboardTab({
                 <Line
                   type={isPresenceChart ? 'stepAfter' : 'monotone'}
                   dataKey="value"
-                  name={activeMetricCfg.name}
-                  stroke={activeMetricCfg.color}
+                  name={activeMetricLabel}
+                  stroke={activeMetricColor}
                   strokeWidth={2}
                   dot={displayedTelemetryData.length <= 60 ? { r: 3, fill: '#fff', strokeWidth: 2 } : false}
                   activeDot={{ r: 5 }}
@@ -1127,7 +1141,7 @@ export default function DashboardTab({
         title={modalState.title}
         message={modalState.message}
         type={modalState.type}
-        confirmText={modalState.confirmText}
+        confirmText={modalState.confirmText || t('common.confirm')}
         onConfirm={modalState.onConfirm}
         onCancel={() => setModalState(prev => ({ ...prev, isOpen: false }))}
       />

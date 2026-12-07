@@ -1,18 +1,17 @@
 import { useState } from 'react';
 import { X, AlertTriangle, Cpu, CheckSquare } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 // --- กำหนดกลุ่มพินให้เหมาะสมกับ ESP32 38-Pin ---
 const SAFE_OUTPUT_PINS = [2, 4, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
 const INPUT_ONLY_PINS = [34, 35, 36, 39];
 const STRAPPING_PINS = [0, 5, 12, 15];
 
-// คีย์ Flag ที่ฝากไว้ใน gpio_config (ไม่ใช่หมายเลขขา GPIO)
 const GPIO_FLAG_KEYS = ['active_sensors', 'has_dht', 'has_light'];
 
-// ค่าเริ่มต้นของรอบส่งข้อมูลแยกตามประเภทโหนด (ให้ตรงกับ Backend & Firmware)
 const getDefaultTelemetryInterval = (type) => {
-  if (type === 'lighting' || type === 'air_control') return 120; // Heartbeat ทุก 2 นาที
-  return 300; // 5 นาที สำหรับ energy_node, multi_sensor, occupancy
+  if (type === 'lighting' || type === 'air_control') return 120;
+  return 300;
 };
 
 const parseCapabilities = (rawCaps) => {
@@ -27,6 +26,8 @@ const parseCapabilities = (rawCaps) => {
 };
 
 export default function DeviceSetupModal({ isOpen, onClose, onSave, device, roomsList = [] }) {
+  const { t } = useLanguage();
+
   const [activeSensors, setActiveSensors] = useState(() => {
     const caps = parseCapabilities(device?.capabilities);
     const gpio = caps.gpio_config || {};
@@ -43,8 +44,6 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
     const caps = parseCapabilities(device.capabilities);
     let defaultGpio = caps.gpio_config ? { ...caps.gpio_config } : {};
-
-    // เช็กว่ามีคีย์ขา GPIO จริงหรือไม่ (ไม่นับคีย์ Flag)
     const hasRealPins = Object.keys(defaultGpio).some(k => !GPIO_FLAG_KEYS.includes(k));
 
     if (!hasRealPins) {
@@ -102,7 +101,6 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
     }));
   };
 
-  // ตรวจ Strapping Pin เฉพาะขา GPIO ที่เปิดใช้งานจริง (ข้าม Flag has_dht / has_light ที่เป็น 0/1)
   const hasWarning = Object.entries(formData.gpio_config).some(([key, pin]) => {
     if (GPIO_FLAG_KEYS.includes(key)) return false;
     if (key === 'dht_pin' && !activeSensors.dht) return false;
@@ -116,12 +114,12 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
         <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white gap-2">
           <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
-            {isPending ? 'Approve Device' : 'Device Configuration'}
+            {isPending ? t('modals.deviceSetup.approveTitle') : t('modals.deviceSetup.configTitle')}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label={t('common.close')}
             className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors shrink-0"
           >
             <X size={20} />
@@ -131,7 +129,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
         <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1.5">Device ID</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t('modals.deviceSetup.deviceId')}</label>
               <input
                 type="text"
                 disabled
@@ -141,10 +139,10 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1.5">Device Name</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t('modals.deviceSetup.deviceName')}</label>
               <input
                 type="text"
-                placeholder="e.g. Front Air Conditioner"
+                placeholder={t('modals.deviceSetup.deviceNamePlaceholder')}
                 required
                 value={formData.device_name}
                 onChange={e => setFormData({ ...formData, device_name: e.target.value })}
@@ -153,7 +151,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1.5">Assign Room</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t('modals.deviceSetup.assignRoom')}</label>
               {isPending || isVirtualNode ? (
                 <select
                   required
@@ -162,25 +160,25 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                   disabled={isVirtualNode}
                   className={`w-full border border-slate-300 rounded-md text-sm p-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white ${isVirtualNode ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : ''}`}
                 >
-                  <option value="">Select Room...</option>
-                  {roomsList.map(r => <option key={r.room_id} value={r.room_id}>{r.room_name || `Room ${r.room_id}`}</option>)}
+                  <option value="">{t('modals.deviceSetup.selectRoom')}</option>
+                  {roomsList.map(r => <option key={r.room_id} value={r.room_id}>{r.room_name || `${t('common.room')} ${r.room_id}`}</option>)}
                 </select>
               ) : (
                 <div className="flex items-center justify-between gap-2 w-full border border-slate-200 rounded-md text-sm p-2.5 bg-slate-50 text-slate-600 font-medium">
-                  <span className="truncate">Room {formData.room_id}</span>
-                  <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-bold shrink-0">Locked</span>
+                  <span className="truncate">{t('common.room')} {formData.room_id}</span>
+                  <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-bold shrink-0">{t('modals.deviceSetup.locked')}</span>
                 </div>
               )}
 
               {isVirtualNode && (
-                <p className="text-[11px] text-slate-400 mt-1">Virtual Node room is inherited from its physical Gateway.</p>
+                <p className="text-[11px] text-slate-400 mt-1">{t('modals.deviceSetup.virtualRoomHint')}</p>
               )}
             </div>
 
             <div>
               <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">Sampling (sec)</label>
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">{t('modals.deviceSetup.samplingSec')}</label>
                   <input
                     type="number"
                     min="1"
@@ -192,7 +190,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                 </div>
                 <div>
                   <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
-                    {isControlNode ? 'Heartbeat (sec)' : 'Telemetry (sec)'}
+                    {isControlNode ? t('modals.deviceSetup.heartbeatSec') : t('modals.deviceSetup.telemetrySec')}
                   </label>
                   <input
                     type="number"
@@ -206,8 +204,8 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
               </div>
               <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
                 {isControlNode
-                  ? 'Recommended: 120s (state changes are logged to DB immediately).'
-                  : 'Recommended: 300s (radar & sudden light changes trigger immediately).'}
+                  ? t('modals.deviceSetup.controlIntervalHint')
+                  : t('modals.deviceSetup.sensorIntervalHint')}
               </p>
             </div>
 
@@ -217,12 +215,12 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
               <div className="bg-blue-50/50 p-3.5 sm:p-4 rounded-lg border border-blue-100 space-y-2.5 sm:space-y-3">
                 <div className="flex items-center gap-2 text-blue-800">
                   <CheckSquare size={18} className="shrink-0" />
-                  <h4 className="text-sm font-semibold">Installed Sensors</h4>
+                  <h4 className="text-sm font-semibold">{t('modals.deviceSetup.installedSensors')}</h4>
                 </div>
                 <div className="flex flex-col gap-2">
                   <label className="flex items-start gap-2.5 text-sm text-slate-600 opacity-70">
                     <input type="checkbox" checked={true} disabled className="mt-1 rounded text-blue-600 cursor-not-allowed shrink-0" />
-                    <span>HLK-LD2410 Radar (Occupancy - Required)</span>
+                    <span>{t('modals.deviceSetup.radarRequired')}</span>
                   </label>
                   <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
                     <input
@@ -231,7 +229,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                       onChange={e => setActiveSensors({ ...activeSensors, dht: e.target.checked })}
                       className="mt-1 rounded text-blue-600 cursor-pointer shrink-0"
                     />
-                    <span>DHT22 (Temperature & Humidity)</span>
+                    <span>{t('modals.deviceSetup.dhtLabel')}</span>
                   </label>
                   <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
                     <input
@@ -240,7 +238,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                       onChange={e => setActiveSensors({ ...activeSensors, light: e.target.checked })}
                       className="mt-1 rounded text-blue-600 cursor-pointer shrink-0"
                     />
-                    <span>BH1750 (Light Lux)</span>
+                    <span>{t('modals.deviceSetup.bh1750Label')}</span>
                   </label>
                 </div>
               </div>
@@ -250,7 +248,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2 text-slate-800">
                   <Cpu size={18} className="text-blue-600 shrink-0" />
-                  <h4 className="text-sm font-semibold">Hardware Configuration</h4>
+                  <h4 className="text-sm font-semibold">{t('modals.deviceSetup.hardwareConfig')}</h4>
                 </div>
                 <span className="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded uppercase font-bold tracking-wider">
                   {device.device_type}
@@ -273,9 +271,9 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                         onChange={e => handleGpioChange(pinKey, e.target.value)}
                         className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:border-blue-500 font-mono bg-slate-50"
                       >
-                        <optgroup label="Safe Output Pins">{SAFE_OUTPUT_PINS.map(pin => <option key={`safe-${pin}`} value={pin}>GPIO {pin}</option>)}</optgroup>
-                        <optgroup label="Input-Only Pins">{INPUT_ONLY_PINS.map(pin => <option key={`in-${pin}`} value={pin}>GPIO {pin}</option>)}</optgroup>
-                        <optgroup label="Strapping Pins">{STRAPPING_PINS.map(pin => <option key={`strap-${pin}`} value={pin}>GPIO {pin}</option>)}</optgroup>
+                        <optgroup label={t('modals.deviceSetup.safeOutputPins')}>{SAFE_OUTPUT_PINS.map(pin => <option key={`safe-${pin}`} value={pin}>GPIO {pin}</option>)}</optgroup>
+                        <optgroup label={t('modals.deviceSetup.inputOnlyPins')}>{INPUT_ONLY_PINS.map(pin => <option key={`in-${pin}`} value={pin}>GPIO {pin}</option>)}</optgroup>
+                        <optgroup label={t('modals.deviceSetup.strappingPins')}>{STRAPPING_PINS.map(pin => <option key={`strap-${pin}`} value={pin}>GPIO {pin}</option>)}</optgroup>
                       </select>
                     </div>
                   );
@@ -285,7 +283,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
               {hasWarning && (
                 <div className="mt-3 bg-orange-50 text-orange-700 p-2.5 rounded-md text-xs flex items-start gap-2 border border-orange-200">
                   <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-                  <span><strong>Caution:</strong> Selecting a Strapping Pin may affect boot mode.</span>
+                  <span><strong>{t('modals.deviceSetup.cautionTitle')}</strong> {t('modals.deviceSetup.strappingWarning')}</span>
                 </div>
               )}
             </div>
@@ -297,13 +295,13 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
               onClick={onClose}
               className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors"
             >
-              {isPending ? 'Approve & Save' : 'Save Config'}
+              {isPending ? t('modals.deviceSetup.approveAndSave') : t('modals.deviceSetup.saveConfig')}
             </button>
           </div>
         </form>

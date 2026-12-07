@@ -3,11 +3,22 @@ import { Calendar, Trash2, Edit3, X, AlertCircle, Clock } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
+
+const DAY_IDS = [2, 3, 4, 5, 6, 7, 1];
+const HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+const PALETTE = [
+  "bg-slate-500", "bg-indigo-400", "bg-teal-500", "bg-rose-400",
+  "bg-sky-500", "bg-violet-400", "bg-emerald-400", "bg-fuchsia-400",
+  "bg-orange-400", "bg-cyan-500", "bg-pink-400", "bg-blue-400"
+];
 
 export default function ScheduleManager({ roomsList = [], onAddClick, refreshTrigger }) {
   const { showToast } = useToast();
   const { isAdmin } = useAuth();
+  const { t } = useLanguage();
+
   const [schedules, setSchedules] = useState([]);
   const [selectedRoom, setSelectedRoom] = useState('');
   const [deleteConfirmData, setDeleteConfirmData] = useState(null);
@@ -53,10 +64,10 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       const res = await authFetch(`/schedules/${deleteConfirmData.id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error("Failed to delete from database");
       setDeleteConfirmData(null);
-      showToast("Class schedule removed", "success");
+      showToast(t('toast.classRemoved'), "success");
       fetchSchedules();
     } catch (error) {
-      showToast(`Error deleting class: ${error.message}`, "error");
+      showToast(t('toast.classDeleteError', { error: error.message }), "error");
     }
   };
 
@@ -65,7 +76,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
     if (!isAdmin) return;
     setEditError('');
     if (editScheduleData.start_time >= editScheduleData.end_time) {
-      setEditError('End time must be after start time.');
+      setEditError(t('modals.addClass.errEndAfterStart'));
       return;
     }
     setIsSaving(true);
@@ -90,7 +101,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       }
       setEditScheduleData(null);
       fetchSchedules();
-      showToast("Schedule updated successfully", "success");
+      showToast(t('toast.classUpdated'), "success");
     } catch (error) {
       setEditError(error.message);
       showToast(error.message, "error");
@@ -98,18 +109,6 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       setIsSaving(false);
     }
   };
-
-  const days = [
-    { id: 2, name: 'Mon', fullName: 'Monday' },
-    { id: 3, name: 'Tue', fullName: 'Tuesday' },
-    { id: 4, name: 'Wed', fullName: 'Wednesday' },
-    { id: 5, name: 'Thu', fullName: 'Thursday' },
-    { id: 6, name: 'Fri', fullName: 'Friday' },
-    { id: 7, name: 'Sat', fullName: 'Saturday' },
-    { id: 1, name: 'Sun', fullName: 'Sunday' }
-  ];
-
-  const hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
   const calculatePosition = (start, end) => {
     const timeToFloat = (timeStr) => {
@@ -123,12 +122,6 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
     return { left: `${leftPercent}%`, width: `${widthPercent}%` };
   };
 
-  const palette = [
-    "bg-slate-500", "bg-indigo-400", "bg-teal-500", "bg-rose-400",
-    "bg-sky-500", "bg-violet-400", "bg-emerald-400", "bg-fuchsia-400",
-    "bg-orange-400", "bg-cyan-500", "bg-pink-400", "bg-blue-400"
-  ];
-
   const roomSchedules = useMemo(() => {
     return schedules.filter(s => s.room_id === activeRoom);
   }, [schedules, activeRoom]);
@@ -140,18 +133,21 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
 
   const getSubjectColor = (code) => {
     const index = uniqueSubjects.indexOf(code);
-    if (index === -1) return palette[0];
-    return palette[index % palette.length];
+    if (index === -1) return PALETTE[0];
+    return PALETTE[index % PALETTE.length];
   };
 
   const formatTimeForInput = (timeStr) => timeStr ? timeStr.substring(0, 5) : '';
 
   const getDeleteMessage = () => {
     if (!deleteConfirmData) return '';
-    const dayObj = days.find(d => d.id === deleteConfirmData.day_of_week);
-    const dayName = dayObj ? dayObj.name : '';
+    const dayName = t(`automation.days.${deleteConfirmData.day_of_week}`);
     const timeStr = `${formatTimeForInput(deleteConfirmData.start_time)} - ${formatTimeForInput(deleteConfirmData.end_time)}`;
-    return `Are you sure you want to remove this class?\n\nSubject: ${deleteConfirmData.subject_code}\nDay: ${dayName}\nTime: ${timeStr}`;
+    return t('modals.confirm.deleteClassMsg', {
+      subject: deleteConfirmData.subject_code,
+      day: dayName,
+      time: timeStr,
+    });
   };
 
   const openEditModal = (cls) => {
@@ -170,7 +166,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       {isAdmin && (
         <ConfirmModal
           isOpen={!!deleteConfirmData}
-          title="Delete Class Schedule?"
+          title={t('modals.confirm.deleteClassTitle')}
           message={getDeleteMessage()}
           onConfirm={executeDelete}
           onCancel={() => setDeleteConfirmData(null)}
@@ -181,11 +177,11 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden">
             <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50 shrink-0">
-              <h3 className="text-base sm:text-lg font-semibold text-slate-800">Edit Class Schedule</h3>
+              <h3 className="text-base sm:text-lg font-semibold text-slate-800">{t('modals.addClass.editTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setEditScheduleData(null)}
-                aria-label="Close modal"
+                aria-label={t('common.close')}
                 className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors"
               >
                 <X size={20} />
@@ -203,7 +199,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Room</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('common.room')}</label>
                     <select
                       className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-slate-50 border outline-none focus:ring-2 focus:ring-blue-100"
                       value={editScheduleData.room_id}
@@ -214,21 +210,21 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Day</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.day')}</label>
                     <select
                       className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-slate-50 border outline-none focus:ring-2 focus:ring-blue-100"
                       value={editScheduleData.day_of_week}
                       onChange={e => setEditScheduleData({ ...editScheduleData, day_of_week: e.target.value })}
                       required
                     >
-                      {days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      {DAY_IDS.map(id => <option key={id} value={id}>{t(`automation.days.${id}`)}</option>)}
                     </select>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 sm:gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Start Time</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.startTime')}</label>
                     <input
                       type="time"
                       required
@@ -238,7 +234,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">End Time</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.endTime')}</label>
                     <input
                       type="time"
                       required
@@ -251,7 +247,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
 
                 <div className="space-y-3 sm:space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Subject Code</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.subjectCode')}</label>
                     <input
                       type="text"
                       required
@@ -261,7 +257,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Subject Name</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.subjectName')}</label>
                     <input
                       type="text"
                       required
@@ -280,14 +276,14 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                   disabled={isSaving}
                   className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors disabled:opacity-50"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
                   className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors flex items-center justify-center disabled:opacity-50"
                 >
-                  {isSaving ? 'Updating...' : 'Update Class'}
+                  {isSaving ? t('modals.addClass.updating') : t('modals.addClass.updateClass')}
                 </button>
               </div>
             </form>
@@ -301,7 +297,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
           <div className="bg-blue-600 p-1.5 rounded-lg text-white shadow-sm shrink-0">
             <Calendar size={18} />
           </div>
-          Timetable View
+          {t('automation.timetableView')}
         </h2>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
@@ -310,9 +306,9 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
             onChange={(e) => setSelectedRoom(e.target.value)}
             className="w-full sm:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-3 py-2 outline-none font-medium"
           >
-            {roomsList.length === 0 && <option value="">No rooms available</option>}
+            {roomsList.length === 0 && <option value="">{t('automation.noRooms')}</option>}
             {roomsList.map(r => (
-              <option key={r.room_id} value={r.room_id}>{r.room_name || `Room ${r.room_id}`}</option>
+              <option key={r.room_id} value={r.room_id}>{r.room_name || `${t('common.room')} ${r.room_id}`}</option>
             ))}
           </select>
 
@@ -322,7 +318,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
               onClick={onAddClick}
               className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium shadow-sm transition-colors text-center"
             >
-              + Add Class
+              {t('automation.addClass')}
             </button>
           )}
         </div>
@@ -332,21 +328,23 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       <div className="md:hidden space-y-3">
         {roomSchedules.length === 0 ? (
           <div className="text-center py-8 px-4 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50 text-sm text-slate-400">
-            No classes scheduled for this room.
+            {t('automation.noClasses')}
           </div>
         ) : (
-          days.map((day) => {
+          DAY_IDS.map((dayId) => {
             const dayClasses = roomSchedules
-              .filter(s => s.day_of_week === day.id)
+              .filter(s => s.day_of_week === dayId)
               .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
 
             if (dayClasses.length === 0) return null;
 
             return (
-              <div key={`m-day-${day.id}`} className="border border-slate-200 rounded-lg overflow-hidden bg-white">
+              <div key={`m-day-${dayId}`} className="border border-slate-200 rounded-lg overflow-hidden bg-white">
                 <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">{day.fullName}</span>
-                  <span className="text-[11px] text-slate-400">{dayClasses.length} class{dayClasses.length > 1 ? 'es' : ''}</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">{t(`automation.days.${dayId}`)}</span>
+                  <span className="text-[11px] text-slate-400">
+                    {t('automation.classesCount', { count: dayClasses.length, es: dayClasses.length > 1 ? 'es' : '' })}
+                  </span>
                 </div>
                 <div className="divide-y divide-slate-100">
                   {dayClasses.map((cls) => {
@@ -371,7 +369,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                               type="button"
                               onClick={() => openEditModal(cls)}
                               className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors"
-                              title="Edit Class"
+                              title={t('common.edit')}
                             >
                               <Edit3 size={15} />
                             </button>
@@ -379,7 +377,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                               type="button"
                               onClick={() => setDeleteConfirmData(cls)}
                               className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors"
-                              title="Delete Class"
+                              title={t('common.delete')}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -400,11 +398,11 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
         <div className="min-w-170">
           <div className="flex pl-24 border-b border-slate-200 bg-white">
             <div className="relative w-full h-10">
-              {hours.map((hour, i) => (
+              {HOURS.map((hour, i) => (
                 <div
                   key={hour}
                   className={`absolute text-xs text-slate-500 font-medium bottom-2 ${
-                    i === 0 ? 'translate-x-0' : i === hours.length - 1 ? '-translate-x-full' : '-translate-x-1/2'
+                    i === 0 ? 'translate-x-0' : i === HOURS.length - 1 ? '-translate-x-full' : '-translate-x-1/2'
                   }`}
                   style={{ left: `${(i / 10) * 100}%` }}
                 >
@@ -414,18 +412,18 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
             </div>
           </div>
 
-          {days.map((day, dayIdx) => {
-            const dayClasses = roomSchedules.filter(s => s.day_of_week === day.id);
+          {DAY_IDS.map((dayId, dayIdx) => {
+            const dayClasses = roomSchedules.filter(s => s.day_of_week === dayId);
             const isFirstRow = dayIdx === 0;
 
             return (
-              <div key={day.id} className="flex border-b border-slate-200 last:border-b-0 min-h-15 bg-white group/row hover:bg-slate-50 transition-colors">
+              <div key={dayId} className="flex border-b border-slate-200 last:border-b-0 min-h-15 bg-white group/row hover:bg-slate-50 transition-colors">
                 <div className="w-24 shrink-0 flex items-center justify-center border-r border-slate-200 font-medium text-slate-700 text-sm">
-                  {day.name}
+                  {t(`automation.daysShort.${dayId}`)}
                 </div>
 
                 <div className="relative w-full py-2">
-                  {hours.map((_, i) => (
+                  {HOURS.map((_, i) => (
                     <div key={i} className="absolute top-0 bottom-0 border-l border-dashed border-slate-200" style={{ left: `${(i / 10) * 100}%` }} />
                   ))}
 
@@ -463,7 +461,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                               }}
                               className="hover:bg-slate-700 text-slate-100 hover:text-white px-2 py-1.5 rounded transition-colors flex items-center gap-1.5 text-xs font-medium"
                             >
-                              <Edit3 size={14} /> <span>Edit</span>
+                              <Edit3 size={14} /> <span>{t('common.edit')}</span>
                             </button>
                             <div className="w-px h-4 bg-slate-600"></div>
                             <button
@@ -475,7 +473,7 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
                               }}
                               className="hover:bg-rose-500 text-rose-300 hover:text-white px-2 py-1.5 rounded transition-colors flex items-center gap-1.5 text-xs font-medium"
                             >
-                              <Trash2 size={14} /> <span>Delete</span>
+                              <Trash2 size={14} /> <span>{t('common.delete')}</span>
                             </button>
 
                             <div

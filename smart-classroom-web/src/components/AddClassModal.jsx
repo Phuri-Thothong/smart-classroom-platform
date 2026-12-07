@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { X, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
 
+const DAY_IDS = ['2', '3', '4', '5', '6', '7', '1'];
+
 export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
+  const { t } = useLanguage();
   const [roomId, setRoomId] = useState('');
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectName, setSubjectName] = useState('');
@@ -25,11 +29,6 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
     onClose();
   };
 
-  const daysOptions = [
-    { id: '2', label: 'Monday' }, { id: '3', label: 'Tuesday' }, { id: '4', label: 'Wednesday' },
-    { id: '5', label: 'Thursday' }, { id: '6', label: 'Friday' }, { id: '7', label: 'Saturday' }, { id: '1', label: 'Sunday' }
-  ];
-
   const addScheduleRow = () => {
     setSchedules([...schedules, { id: `row-${Date.now()}`, day: '2', start_time: '08:00', end_time: '09:50' }]);
   };
@@ -50,13 +49,13 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
     const collectedErrors = [];
 
     if (schedules.length === 0) {
-      setErrorMessages(['Please add at least one schedule.']);
+      setErrorMessages([t('modals.addClass.errNoSchedule')]);
       return;
     }
 
     for (const s of schedules) {
       if (s.start_time >= s.end_time) {
-        setErrorMessages(['End time must be after start time for all schedules.']);
+        setErrorMessages([t('modals.addClass.errEndAfterStart')]);
         return;
       }
     }
@@ -82,10 +81,10 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
-          const dayName = daysOptions.find(d => d.id === s.day)?.label || s.day;
+          const dayName = t(`automation.days.${s.day}`);
           if (Array.isArray(errData.detail)) {
             errData.detail.forEach(errDetail => {
-              collectedErrors.push(`${dayName}: Time conflict! ${errDetail}`);
+              collectedErrors.push(`${dayName}: ${t('modals.addClass.errTimeConflict')} ${errDetail}`);
             });
           } else {
             collectedErrors.push(`${dayName}: ${errData.detail || 'Failed to save'}`);
@@ -112,11 +111,11 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]">
         <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50 shrink-0">
-          <h3 className="text-base sm:text-lg font-semibold text-slate-800">Add New Class</h3>
+          <h3 className="text-base sm:text-lg font-semibold text-slate-800">{t('modals.addClass.title')}</h3>
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close modal"
+            aria-label={t('common.close')}
             className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors"
           >
             <X size={20} />
@@ -130,7 +129,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                 {errorMessages.map((msg, idx) => (
                   <div key={idx} className="flex items-start gap-2 mb-1 last:mb-0">
                     <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                    <span className="wrap-break-wordbreak-words">{msg}</span>
+                    <span className="wrap-break-words">{msg}</span>
                   </div>
                 ))}
               </div>
@@ -138,7 +137,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg">
               <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">Room</label>
+                <label className="block text-xs font-medium text-slate-500 mb-1">{t('common.room')}</label>
                 <select
                   className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-white border outline-none focus:ring-2 focus:ring-blue-100"
                   value={activeRoomId}
@@ -149,7 +148,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">Subject Code</label>
+                <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.subjectCode')}</label>
                 <input
                   type="text"
                   placeholder="e.g. 240-371"
@@ -160,7 +159,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">Subject Name</label>
+                <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.subjectName')}</label>
                 <input
                   type="text"
                   placeholder="e.g. IOT SYSTEM"
@@ -174,13 +173,13 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
 
             <div>
               <div className="flex justify-between items-center mb-3 gap-2">
-                <label className="block text-sm font-medium text-slate-700">Class Schedules</label>
+                <label className="block text-sm font-medium text-slate-700">{t('modals.addClass.classSchedules')}</label>
                 <button
                   type="button"
                   onClick={addScheduleRow}
                   className="flex items-center text-xs font-medium text-blue-600 hover:text-blue-700 bg-blue-50/70 hover:bg-blue-100 px-2.5 py-1.5 rounded-md transition-colors shrink-0"
                 >
-                  <Plus size={14} className="mr-1" /> Add Time
+                  <Plus size={14} className="mr-1" /> {t('modals.addClass.addTime')}
                 </button>
               </div>
 
@@ -191,18 +190,18 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                     className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 p-3 border border-slate-200 rounded-lg bg-white relative group"
                   >
                     <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">Day</label>
+                      <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('modals.addClass.day')}</label>
                       <select
                         className="w-full border border-slate-200 rounded-md text-sm p-2 sm:p-1.5 outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50"
                         value={schedule.day}
                         onChange={e => updateSchedule(schedule.id, 'day', e.target.value)}
                         required
                       >
-                        {daysOptions.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
+                        {DAY_IDS.map(id => <option key={id} value={id}>{t(`automation.days.${id}`)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">Start Time</label>
+                      <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('modals.addClass.startTime')}</label>
                       <input
                         type="time"
                         required
@@ -212,7 +211,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">End Time</label>
+                      <label className="block text-[10px] font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('modals.addClass.endTime')}</label>
                       <input
                         type="time"
                         required
@@ -227,7 +226,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                         type="button"
                         onClick={() => removeScheduleRow(schedule.id)}
                         className="absolute -right-2 -top-2 bg-red-100 text-red-600 p-1.5 rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-200 transition-all shadow-sm"
-                        title="Remove time"
+                        title={t('common.delete')}
                         aria-label="Remove schedule row"
                       >
                         <Trash2 size={12} />
@@ -247,7 +246,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
             disabled={isSaving}
             className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors disabled:opacity-50"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
@@ -255,7 +254,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
             disabled={isSaving}
             className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors flex items-center justify-center disabled:opacity-50"
           >
-            {isSaving ? 'Saving...' : 'Save Class'}
+            {isSaving ? t('common.saving') : t('modals.addClass.saveClass')}
           </button>
         </div>
       </div>

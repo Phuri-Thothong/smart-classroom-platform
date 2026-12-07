@@ -1,17 +1,20 @@
 import { X, Trash2, AlertTriangle } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export default function ManageRoomsModal({ isOpen, onClose, roomsList, onDeleteRoom }) {
+  const { t } = useLanguage();
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
       <div className="bg-white rounded-xl shadow-lg w-full max-w-md overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[80dvh]">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
-          <h3 className="text-base sm:text-lg font-semibold text-slate-800">Manage Rooms</h3>
+          <h3 className="text-base sm:text-lg font-semibold text-slate-800">{t('modals.manageRooms.title')}</h3>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label={t('common.close')}
             className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors"
           >
             <X size={20} />
@@ -20,7 +23,7 @@ export default function ManageRoomsModal({ isOpen, onClose, roomsList, onDeleteR
 
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
           {roomsList.length === 0 ? (
-            <p className="text-center text-slate-500 text-sm py-4">No rooms available.</p>
+            <p className="text-center text-slate-500 text-sm py-4">{t('modals.manageRooms.noRooms')}</p>
           ) : (
             <div className="space-y-2.5 sm:space-y-3">
               {roomsList.map(room => (
@@ -36,7 +39,7 @@ export default function ManageRoomsModal({ isOpen, onClose, roomsList, onDeleteR
                     type="button"
                     onClick={() => onDeleteRoom(room.room_id)}
                     className="p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors shrink-0"
-                    title="Delete Room"
+                    title={t('modals.manageRooms.deleteRoom')}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -47,7 +50,7 @@ export default function ManageRoomsModal({ isOpen, onClose, roomsList, onDeleteR
 
           <div className="mt-4 p-3 bg-yellow-50 border border-yellow-100 rounded-lg flex items-start text-yellow-700 text-xs leading-relaxed">
             <AlertTriangle size={14} className="mr-2 mt-0.5 shrink-0" />
-            <p>Deleting a room will not delete its devices. Devices will be set to &quot;Unassigned&quot;.</p>
+            <p>{t('modals.manageRooms.warning')}</p>
           </div>
         </div>
       </div>

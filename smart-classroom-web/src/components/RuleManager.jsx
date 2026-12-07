@@ -1,14 +1,19 @@
 import { useState, useEffect } from 'react';
 import { Settings, Trash2, Power, Plus, Activity, X } from 'lucide-react';
+import ConfirmModal from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
 
 export default function RuleManager({ devices }) {
   const { showToast } = useToast();
   const { isAdmin } = useAuth();
+  const { t } = useLanguage();
+
   const [rules, setRules] = useState([]);
   const [isAdding, setIsAdding] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [formData, setFormData] = useState({
     name: '', sensor_node_id: '', sensor_key: '',
     condition_operator: '>', condition_value: '',
@@ -57,20 +62,21 @@ export default function RuleManager({ devices }) {
       if (!res.ok) throw new Error("API returned an error");
       fetchRules();
     } catch (error) {
-      showToast(`Failed to toggle rule: ${error.message}`, "error");
+      showToast(t('toast.ruleToggledError', { error: error.message }), "error");
     }
   };
 
-  const deleteRule = async (ruleId) => {
-    if (!isAdmin) return;
-    if (!window.confirm("Delete this automation rule?")) return;
+  const executeDeleteRule = async () => {
+    if (!deleteTarget || !isAdmin) return;
     try {
-      const res = await authFetch(`/rules/${ruleId}`, { method: 'DELETE' });
+      const res = await authFetch(`/rules/${deleteTarget.rule_id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error("API returned an error");
+      setDeleteTarget(null);
       fetchRules();
-      showToast("Automation rule deleted", "success");
+      showToast(t('toast.ruleDeleted'), "success");
     } catch (error) {
-      showToast(`Failed to delete rule: ${error.message}`, "error");
+      showToast(t('toast.ruleDeleteError', { error: error.message }), "error");
+      setDeleteTarget(null);
     }
   };
 
@@ -104,9 +110,9 @@ export default function RuleManager({ devices }) {
       setIsAdding(false);
       setFormData({ name: '', sensor_node_id: '', sensor_key: '', condition_operator: '>', condition_value: '', target_node_id: '', action: 'ON' });
       fetchRules();
-      showToast("Automation rule created successfully", "success");
+      showToast(t('toast.ruleCreated'), "success");
     } catch (error) {
-      showToast(`Error saving rule: ${error.message}`, "error");
+      showToast(t('toast.ruleCreateError', { error: error.message }), "error");
     }
   };
 
@@ -147,7 +153,7 @@ export default function RuleManager({ devices }) {
           <div className="bg-emerald-600 p-1.5 rounded-lg text-white shadow-sm shrink-0">
             <Activity size={18} />
           </div>
-          Event-Driven Rules
+          {t('automation.rulesTitle')}
         </h2>
         {isAdmin && (
           <button
@@ -160,7 +166,7 @@ export default function RuleManager({ devices }) {
             }`}
           >
             {isAdding ? <X size={16} /> : <Plus size={16} />}
-            {isAdding ? 'Cancel' : 'Create Rule'}
+            {isAdding ? t('common.cancel') : t('automation.createRule')}
           </button>
         )}
       </div>
@@ -169,16 +175,16 @@ export default function RuleManager({ devices }) {
         <form onSubmit={handleSaveRule} className="bg-slate-50 p-4 sm:p-5 rounded-lg border border-slate-200 mb-6 space-y-4">
           <h3 className="text-sm sm:text-base font-semibold text-slate-700 flex items-center gap-2">
             <Settings size={16} className="text-slate-400 shrink-0" />
-            New Automation Rule
+            {t('automation.newRule')}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">Rule Name</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.ruleName')}</label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Turn on AC when person detected"
+                placeholder={t('automation.ruleNamePlaceholder')}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-emerald-200"
                 value={formData.name}
                 onChange={e => setFormData({ ...formData, name: e.target.value })}
@@ -189,34 +195,34 @@ export default function RuleManager({ devices }) {
           {/* IF Condition Block */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-2 lg:col-span-4">
-              <label className="block text-xs font-medium text-slate-500 mb-1">IF (Trigger Device)</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.ifTrigger')}</label>
               <select
                 required
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white"
                 value={formData.sensor_node_id}
                 onChange={handleSensorChange}
               >
-                <option value="">Select Trigger...</option>
+                <option value="">{t('automation.selectTrigger')}</option>
                 {triggerNodes.map(s => <option key={s.node_id} value={s.node_id}>{s.device_name || s.node_id} ({s.device_type})</option>)}
               </select>
             </div>
 
             <div className="sm:col-span-2 lg:col-span-3">
-              <label className="block text-xs font-medium text-slate-500 mb-1">Key</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.key')}</label>
               <select
                 disabled={!hasSelectedSensor}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.sensor_key}
                 onChange={e => setFormData({ ...formData, sensor_key: e.target.value })}
               >
-                {!selectedSensorType && <option value="">Select Device First</option>}
-                {selectedSensorType === 'occupancy' && <option value="occupancy">Occupancy (Person)</option>}
-                {selectedSensorType === 'energy_node' && <option value="power_usage_watts">Power (Watts)</option>}
+                {!selectedSensorType && <option value="">{t('automation.selectDeviceFirst')}</option>}
+                {selectedSensorType === 'occupancy' && <option value="occupancy">{t('automation.keyOccupancy')}</option>}
+                {selectedSensorType === 'energy_node' && <option value="power_usage_watts">{t('automation.keyPower')}</option>}
               </select>
             </div>
 
             <div className="lg:col-span-2">
-              <label className="block text-xs font-medium text-slate-500 mb-1">Operator</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.operator')}</label>
               <select
                 disabled={!hasSelectedSensor}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
@@ -236,7 +242,7 @@ export default function RuleManager({ devices }) {
             </div>
 
             <div className="lg:col-span-3">
-              <label className="block text-xs font-medium text-slate-500 mb-1">Value</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.value')}</label>
               {isBooleanKey ? (
                 <select
                   disabled={!hasSelectedSensor}
@@ -244,8 +250,8 @@ export default function RuleManager({ devices }) {
                   value={formData.condition_value}
                   onChange={e => setFormData({ ...formData, condition_value: e.target.value })}
                 >
-                  <option value="TRUE">TRUE (Detected)</option>
-                  <option value="FALSE">FALSE (Clear)</option>
+                  <option value="TRUE">{t('automation.valDetected')}</option>
+                  <option value="FALSE">{t('automation.valClear')}</option>
                 </select>
               ) : (
                 <input
@@ -265,7 +271,7 @@ export default function RuleManager({ devices }) {
           {/* THEN Action Block */}
           <div className="pt-2 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-6 lg:col-span-6">
-              <label className="block text-xs font-medium text-slate-500 mb-1">THEN (Target Device)</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.thenTarget')}</label>
               <select
                 required
                 disabled={!hasSelectedSensor}
@@ -273,21 +279,21 @@ export default function RuleManager({ devices }) {
                 value={formData.target_node_id}
                 onChange={e => setFormData({ ...formData, target_node_id: e.target.value })}
               >
-                <option value="">Select Target...</option>
+                <option value="">{t('automation.selectTarget')}</option>
                 {availableTargets.map(c => <option key={c.node_id} value={c.node_id}>{c.device_name || c.node_id}</option>)}
               </select>
             </div>
 
             <div className="sm:col-span-3 lg:col-span-4">
-              <label className="block text-xs font-medium text-slate-500 mb-1">Action</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.action')}</label>
               <select
                 disabled={!hasSelectedSensor}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.action}
                 onChange={e => setFormData({ ...formData, action: e.target.value })}
               >
-                <option value="ON">Turn ON</option>
-                <option value="OFF">Turn OFF</option>
+                <option value="ON">{t('automation.turnOn')}</option>
+                <option value="OFF">{t('automation.turnOff')}</option>
               </select>
             </div>
 
@@ -297,7 +303,7 @@ export default function RuleManager({ devices }) {
                 disabled={!hasSelectedSensor}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Save Rule
+                {t('automation.saveRule')}
               </button>
             </div>
           </div>
@@ -308,7 +314,7 @@ export default function RuleManager({ devices }) {
       <div className="md:hidden space-y-3">
         {rules.length === 0 ? (
           <div className="text-center py-8 text-sm text-slate-400 border-2 border-dashed border-slate-200 rounded-lg bg-slate-50">
-            No rules configured yet
+            {t('automation.noRules')}
           </div>
         ) : (
           rules.map(rule => (
@@ -320,7 +326,7 @@ export default function RuleManager({ devices }) {
                     type="button"
                     onClick={() => toggleRule(rule.rule_id)}
                     disabled={!isAdmin}
-                    title={!isAdmin ? 'Admin access required to toggle rules' : undefined}
+                    title={!isAdmin ? t('automation.adminRequiredRule') : undefined}
                     className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
                   >
                     <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
@@ -328,9 +334,9 @@ export default function RuleManager({ devices }) {
                   {isAdmin && (
                     <button
                       type="button"
-                      onClick={() => deleteRule(rule.rule_id)}
+                      onClick={() => setDeleteTarget(rule)}
                       className="text-red-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 transition-colors"
-                      title="Delete Rule"
+                      title={t('common.delete')}
                     >
                       <Trash2 size={16} />
                     </button>
@@ -363,16 +369,16 @@ export default function RuleManager({ devices }) {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-y border-slate-200">
-              <th className="p-4 font-medium">Status</th>
-              <th className="p-4 font-medium">Rule Name</th>
-              <th className="p-4 font-medium">Condition</th>
-              <th className="p-4 font-medium">Action</th>
-              {isAdmin && <th className="p-4 font-medium text-right">Manage</th>}
+              <th className="p-4 font-medium">{t('common.status')}</th>
+              <th className="p-4 font-medium">{t('automation.ruleNameCol')}</th>
+              <th className="p-4 font-medium">{t('automation.conditionCol')}</th>
+              <th className="p-4 font-medium">{t('automation.actionCol')}</th>
+              {isAdmin && <th className="p-4 font-medium text-right">{t('common.manage')}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rules.length === 0 ? (
-              <tr><td colSpan={isAdmin ? 5 : 4} className="text-center py-8 text-slate-400">No rules configured yet</td></tr>
+              <tr><td colSpan={isAdmin ? 5 : 4} className="text-center py-8 text-slate-400">{t('automation.noRules')}</td></tr>
             ) : (
               rules.map(rule => (
                 <tr key={rule.rule_id} className="hover:bg-slate-50 transition-colors">
@@ -381,7 +387,7 @@ export default function RuleManager({ devices }) {
                       type="button"
                       onClick={() => toggleRule(rule.rule_id)}
                       disabled={!isAdmin}
-                      title={!isAdmin ? 'Admin access required to toggle rules' : undefined}
+                      title={!isAdmin ? t('automation.adminRequiredRule') : undefined}
                       className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
                     >
                       <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
@@ -402,7 +408,12 @@ export default function RuleManager({ devices }) {
                   </td>
                   {isAdmin && (
                     <td className="p-4 text-right">
-                      <button type="button" onClick={() => deleteRule(rule.rule_id)} className="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 transition-colors">
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(rule)}
+                        className="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 transition-colors"
+                        title={t('common.delete')}
+                      >
                         <Trash2 size={16} />
                       </button>
                     </td>
@@ -413,6 +424,17 @@ export default function RuleManager({ devices }) {
           </tbody>
         </table>
       </div>
+
+      {isAdmin && (
+        <ConfirmModal
+          isOpen={Boolean(deleteTarget)}
+          title={t('modals.confirm.deleteRuleTitle')}
+          message={deleteTarget ? t('modals.confirm.deleteRuleMsg', { name: deleteTarget.name }) : ''}
+          confirmText={t('common.yesDelete')}
+          onConfirm={executeDeleteRule}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }

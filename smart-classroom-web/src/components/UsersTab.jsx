@@ -3,6 +3,7 @@ import { Users, UserPlus, Edit3, Trash2, Shield, Eye, X, AlertCircle } from 'luc
 import { authFetch } from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import ConfirmModal from './ConfirmModal';
 
 function formatCreatedAt(ts) {
@@ -23,6 +24,7 @@ function formatCreatedAt(ts) {
 export default function UsersTab() {
   const { user: currentUser } = useAuth();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const [usersList, setUsersList] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -139,7 +141,12 @@ export default function UsersTab() {
 
       setIsModalOpen(false);
       await loadUsers();
-      showToast(editingUser ? `Updated user '${editingUser.username}'` : `Created user '${formData.username.trim()}'`, 'success');
+      showToast(
+        editingUser
+          ? t('toast.userUpdated', { username: editingUser.username })
+          : t('toast.userCreated', { username: formData.username.trim() }),
+        'success'
+      );
     } catch (error) {
       setFormError(error.message);
     } finally {
@@ -153,7 +160,7 @@ export default function UsersTab() {
       const res = await authFetch(`/users/${deleteTarget.id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Failed to delete user');
-      showToast(`Deleted user '${deleteTarget.username}'`, 'success');
+      showToast(t('toast.userDeleted', { username: deleteTarget.username }), 'success');
       setDeleteTarget(null);
       await loadUsers();
     } catch (error) {
@@ -173,8 +180,8 @@ export default function UsersTab() {
               <Users size={20} />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base sm:text-lg font-bold text-slate-800 truncate">User Management</h3>
-              <p className="text-xs text-slate-500">Manage Admin and Viewer accounts for Smart Classroom Platform</p>
+              <h3 className="text-base sm:text-lg font-bold text-slate-800 truncate">{t('users.title')}</h3>
+              <p className="text-xs text-slate-500">{t('users.subtitle')}</p>
             </div>
           </div>
 
@@ -184,16 +191,16 @@ export default function UsersTab() {
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors shrink-0"
           >
             <UserPlus size={16} />
-            Add User
+            {t('users.addUser')}
           </button>
         </div>
 
         {/* Mobile Card List (< md) */}
         <div className="md:hidden divide-y divide-slate-100">
           {isLoading ? (
-            <div className="text-center py-10 text-sm text-slate-400">Loading users...</div>
+            <div className="text-center py-10 text-sm text-slate-400">{t('users.loading')}</div>
           ) : usersList.length === 0 ? (
-            <div className="text-center py-10 text-sm text-slate-400">No users found</div>
+            <div className="text-center py-10 text-sm text-slate-400">{t('users.noUsers')}</div>
           ) : (
             usersList.map((u) => {
               const isSelf = u.id === currentUser?.id;
@@ -210,7 +217,7 @@ export default function UsersTab() {
                           <span className="font-semibold text-sm text-slate-800 truncate">{u.full_name || u.username}</span>
                           {isSelf && (
                             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-200 shrink-0">
-                              YOU
+                              {t('users.you')}
                             </span>
                           )}
                         </div>
@@ -223,7 +230,7 @@ export default function UsersTab() {
                         type="button"
                         onClick={() => openEditModal(u)}
                         className="p-1.5 text-slate-500 bg-slate-50 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                        title="Edit User"
+                        title={t('users.editUser')}
                       >
                         <Edit3 size={16} />
                       </button>
@@ -232,7 +239,7 @@ export default function UsersTab() {
                         onClick={() => setDeleteTarget(u)}
                         disabled={isSelf}
                         className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:text-red-600 hover:bg-red-50'}`}
-                        title={isSelf ? 'Cannot delete your own account' : 'Delete User'}
+                        title={isSelf ? t('users.cannotDeleteSelf') : t('users.deleteUser')}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -247,7 +254,7 @@ export default function UsersTab() {
                       </span>
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${u.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}`}>
                         <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${u.is_active ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
-                        {u.is_active ? 'Active' : 'Disabled'}
+                        {u.is_active ? t('users.active') : t('users.disabled')}
                       </span>
                     </div>
                     <span className="text-[11px] text-slate-400">{formatCreatedAt(u.created_at)}</span>
@@ -263,18 +270,18 @@ export default function UsersTab() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
-                <th className="p-4 font-medium">User</th>
-                <th className="p-4 font-medium">Role</th>
-                <th className="p-4 font-medium">Status</th>
-                <th className="p-4 font-medium">Created (UTC+7)</th>
-                <th className="p-4 font-medium text-right">Manage</th>
+                <th className="p-4 font-medium">{t('users.userCol')}</th>
+                <th className="p-4 font-medium">{t('users.roleCol')}</th>
+                <th className="p-4 font-medium">{t('users.statusCol')}</th>
+                <th className="p-4 font-medium">{t('users.createdCol')}</th>
+                <th className="p-4 font-medium text-right">{t('common.manage')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {isLoading ? (
-                <tr><td colSpan="5" className="text-center py-10 text-slate-400">Loading users...</td></tr>
+                <tr><td colSpan="5" className="text-center py-10 text-slate-400">{t('users.loading')}</td></tr>
               ) : usersList.length === 0 ? (
-                <tr><td colSpan="5" className="text-center py-10 text-slate-400">No users found</td></tr>
+                <tr><td colSpan="5" className="text-center py-10 text-slate-400">{t('users.noUsers')}</td></tr>
               ) : (
                 usersList.map((u) => {
                   const isSelf = u.id === currentUser?.id;
@@ -291,7 +298,7 @@ export default function UsersTab() {
                               <span className="font-semibold text-slate-800">{u.full_name || u.username}</span>
                               {isSelf && (
                                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-200">
-                                  YOU
+                                  {t('users.you')}
                                 </span>
                               )}
                             </div>
@@ -308,7 +315,7 @@ export default function UsersTab() {
                       <td className="p-4 whitespace-nowrap">
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${u.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}`}>
                           <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${u.is_active ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
-                          {u.is_active ? 'Active' : 'Disabled'}
+                          {u.is_active ? t('users.active') : t('users.disabled')}
                         </span>
                       </td>
                       <td className="p-4 text-xs text-slate-500 whitespace-nowrap">
@@ -320,7 +327,7 @@ export default function UsersTab() {
                             type="button"
                             onClick={() => openEditModal(u)}
                             className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                            title="Edit User"
+                            title={t('users.editUser')}
                           >
                             <Edit3 size={16} />
                           </button>
@@ -329,7 +336,7 @@ export default function UsersTab() {
                             onClick={() => setDeleteTarget(u)}
                             disabled={isSelf}
                             className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 cursor-not-allowed' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'}`}
-                            title={isSelf ? 'Cannot delete your own account' : 'Delete User'}
+                            title={isSelf ? t('users.cannotDeleteSelf') : t('users.deleteUser')}
                           >
                             <Trash2 size={16} />
                           </button>
@@ -350,12 +357,12 @@ export default function UsersTab() {
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden">
             <div className="flex justify-between items-center gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50 shrink-0">
               <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
-                {editingUser ? `Edit User: @${editingUser.username}` : 'Create New User'}
+                {editingUser ? t('users.editModalTitle', { username: editingUser.username }) : t('users.createModalTitle')}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                aria-label="Close modal"
+                aria-label={t('common.close')}
                 className="p-1 -mr-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors shrink-0"
               >
                 <X size={20} />
@@ -373,13 +380,13 @@ export default function UsersTab() {
 
                 {!editingUser && (
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Username</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('auth.username')}</label>
                     <input
                       type="text"
                       required
                       minLength={3}
                       maxLength={50}
-                      placeholder="e.g. viewer01"
+                      placeholder={t('users.usernamePlaceholder')}
                       value={formData.username}
                       onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                       className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
@@ -388,10 +395,10 @@ export default function UsersTab() {
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Full Name</label>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">{t('users.fullName')}</label>
                   <input
                     type="text"
-                    placeholder="e.g. Lab Observer"
+                    placeholder={t('users.fullNamePlaceholder')}
                     value={formData.full_name}
                     onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                     className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
@@ -400,14 +407,14 @@ export default function UsersTab() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-500 mb-1">
-                    {editingUser ? 'New Password (leave blank to keep current)' : 'Password (min 6 characters)'}
+                    {editingUser ? t('users.passwordKeep') : t('users.passwordMin')}
                   </label>
                   <input
                     type="password"
                     required={!editingUser}
                     minLength={6}
                     maxLength={72}
-                    placeholder={editingUser ? '••••••••' : 'Enter password'}
+                    placeholder={editingUser ? '••••••••' : t('users.passwordPlaceholder')}
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-blue-100"
@@ -416,29 +423,29 @@ export default function UsersTab() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Role</label>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('users.roleCol')}</label>
                     <select
                       value={formData.role}
                       disabled={isEditingSelf}
                       onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                       className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
                     >
-                      <option value="viewer">Viewer (Read-Only)</option>
-                      <option value="admin">Admin (Full Access)</option>
+                      <option value="viewer">{t('users.roleViewer')}</option>
+                      <option value="admin">{t('users.roleAdmin')}</option>
                     </select>
                   </div>
 
                   {editingUser && (
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 mb-1">Account Status</label>
+                      <label className="block text-xs font-medium text-slate-500 mb-1">{t('users.accountStatus')}</label>
                       <select
                         value={formData.is_active ? 'active' : 'disabled'}
                         disabled={isEditingSelf}
                         onChange={(e) => setFormData({ ...formData, is_active: e.target.value === 'active' })}
                         className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
                       >
-                        <option value="active">Active</option>
-                        <option value="disabled">Disabled</option>
+                        <option value="active">{t('users.active')}</option>
+                        <option value="disabled">{t('users.disabled')}</option>
                       </select>
                     </div>
                   )}
@@ -452,14 +459,14 @@ export default function UsersTab() {
                   disabled={isSaving}
                   className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-md"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
                   className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm disabled:opacity-50"
                 >
-                  {isSaving ? 'Saving...' : editingUser ? 'Save Changes' : 'Create User'}
+                  {isSaving ? t('common.saving') : editingUser ? t('users.saveChanges') : t('users.createUser')}
                 </button>
               </div>
             </form>
@@ -469,9 +476,9 @@ export default function UsersTab() {
 
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
-        title="Delete User Account?"
-        message={deleteTarget ? `Are you sure you want to permanently delete user '@${deleteTarget.username}'?` : ''}
-        confirmText="Yes, Delete"
+        title={t('modals.confirm.deleteUserTitle')}
+        message={deleteTarget ? t('modals.confirm.deleteUserMsg', { username: deleteTarget.username }) : ''}
+        confirmText={t('common.yesDelete')}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />

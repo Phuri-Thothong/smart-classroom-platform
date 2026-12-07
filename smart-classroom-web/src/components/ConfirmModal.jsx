@@ -1,6 +1,9 @@
 import { Trash2, AlertTriangle } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
-export default function ConfirmModal({ isOpen, title, message, onConfirm, onCancel, type = 'danger', confirmText = 'Yes, Delete' }) {
+export default function ConfirmModal({ isOpen, title, message, onConfirm, onCancel, type = 'danger', confirmText }) {
+  const { t } = useLanguage();
+
   if (!isOpen) return null;
 
   return (
@@ -17,14 +20,14 @@ export default function ConfirmModal({ isOpen, title, message, onConfirm, onCanc
             onClick={onCancel}
             className="w-full sm:w-auto px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             className={`w-full sm:w-auto px-4 py-2 text-sm font-medium text-white rounded-lg shadow-sm transition-colors ${type === 'danger' ? 'bg-red-600 hover:bg-red-700' : 'bg-orange-600 hover:bg-orange-700'}`}
           >
-            {confirmText}
+            {confirmText || t('common.yesDelete')}
           </button>
         </div>
       </div>

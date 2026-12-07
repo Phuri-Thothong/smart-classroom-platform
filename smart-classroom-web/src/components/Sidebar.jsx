@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { LayoutDashboard, Clock, Users, Zap, LogOut, Shield, Eye, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClose }) {
   const { user, isAdmin, logout } = useAuth();
+  const { t } = useLanguage();
   const navTabs = isAdmin ? ['dashboard', 'automation', 'users'] : ['dashboard', 'automation'];
 
   // ปิด Drawer เมื่อกดปุ่ม Esc
@@ -58,7 +60,7 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
               key={tab}
               type="button"
               onClick={() => handleSelectTab(tab)}
-              className={`w-full flex items-center px-4 py-3 rounded-lg capitalize transition-colors ${
+              className={`w-full flex items-center px-4 py-3 rounded-lg transition-colors ${
                 activeTab === tab
                   ? 'bg-slate-700 text-white'
                   : 'text-slate-400 hover:bg-slate-700 hover:text-white'
@@ -71,7 +73,7 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
               ) : (
                 <Users className="mr-3 shrink-0" size={20} />
               )}
-              <span className="font-medium">{tab}</span>
+              <span className="font-medium">{t(`nav.${tab}`)}</span>
             </button>
           ))}
         </nav>
@@ -99,7 +101,7 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
               className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-700/70 hover:bg-red-600/90 text-slate-200 hover:text-white transition-colors"
             >
               <LogOut size={14} />
-              Sign Out
+              {t('nav.signOut')}
             </button>
           </div>
         )}
