@@ -1,6 +1,7 @@
 import logging
 import os
 import json
+import time
 import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -9,6 +10,7 @@ import paho.mqtt.client as mqtt
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy import func
 import uvicorn
 from dotenv import load_dotenv
@@ -27,9 +29,11 @@ load_dotenv()
 PRE_COOL_MINUTES = int(os.getenv("PRE_COOL_MINUTES", 15))
 NODE_TIMEOUT_MIN_GRACE = int(os.getenv("NODE_TIMEOUT_MIN_GRACE", 45))
 NODE_MONITOR_INTERVAL = int(os.getenv("NODE_MONITOR_INTERVAL", 30))
+AUTO_CONFIG_SYNC_COOLDOWN = int(os.getenv("AUTO_CONFIG_SYNC_COOLDOWN", 60))
 BANGKOK_TZ = timezone(timedelta(hours=7))
 
 node_online_states = {}
+last_config_sync_at = {}
 
 # --- ตั้งค่า Logging เพื่อเขียน Log จากฮาร์ดแวร์ลงไฟล์ gateway_flow.log ---
 log_file_path = os.path.join(os.path.dirname(__file__), "..", "simulation", "virtual_gateway", "gateway_flow.log")
@@ -49,6 +53,51 @@ logging.getLogger("apscheduler").setLevel(logging.WARNING)
 # =========================================================
 # 1. HELPER FUNCTIONS & SCHEDULER
 # =========================================================
+def parse_capabilities(raw_caps) -> dict:
+    caps = raw_caps
+    if isinstance(caps, str):
+        try:
+            caps = json.loads(caps)
+        except Exception:
+            caps = {}
+    if isinstance(caps, str):
+        try:
+            caps = json.loads(caps)
+        except Exception:
+            caps = {}
+    return dict(caps) if isinstance(caps, dict) else {}
+
+
+def sync_approved_node_config(client, node: Node, gateway_id: str, db: Session):
+    """ส่ง Config กลับไปยัง External Node ที่ Approve แล้วอัตโนมัติ (พร้อม Cooldown)"""
+    now_ts = time.time()
+    last_sync = last_config_sync_at.get(node.node_id, 0)
+    if now_ts - last_sync < AUTO_CONFIG_SYNC_COOLDOWN:
+        return
+
+    caps = parse_capabilities(node.capabilities)
+    default_tel = mqtt_shared.get_default_telemetry_interval(node.device_type)
+    config_data = {
+        "device_id": node.node_id,
+        "config_version": 1,
+        "sampling_interval": caps.get("sampling_interval", 5),
+        "telemetry_interval": caps.get("telemetry_interval", default_tel),
+        "enabled": True,
+        "gpio_config": caps.get("gpio_config", {}),
+    }
+
+    topic = mqtt_shared.MQTT_CONFIG_TOPIC.format(node.node_id)
+    client.publish(topic, json.dumps({"type": "config", "payload": config_data}))
+    last_config_sync_at[node.node_id] = now_ts
+    print(f"[Platform] Auto-synced config to approved node {node.node_id} via {gateway_id}")
+    db.add(SystemLog(
+        source="SYSTEM",
+        log_type="INFO",
+        message=f"Auto-synced config to {node.node_id} via {gateway_id}"
+    ))
+    db.commit()
+
+
 def trigger_room_devices(db: Session, room_id: str, action: str, device_type_filter: list = None):
     query = db.query(Node).filter(Node.room_id == room_id, Node.status == "approved")
     if device_type_filter:
@@ -56,7 +105,7 @@ def trigger_room_devices(db: Session, room_id: str, action: str, device_type_fil
         query = query.filter(func.lower(Node.device_type).in_(lower_filters))
     else:
         query = query.filter(func.lower(Node.device_type).in_(["lighting", "air_control"]))
-        
+
     devices_in_room = query.all()
     print(f"[Scheduler] Trigger Room {room_id} | Action: {action} | Found Devices: {len(devices_in_room)}")
     for dev in devices_in_room:
@@ -66,13 +115,14 @@ def trigger_room_devices(db: Session, room_id: str, action: str, device_type_fil
             print(f"[Scheduler] Published {action} to {dev.node_id} ({dev.device_type}) in {room_id}")
 
             db.add(SystemLog(
-                source="SCHEDULE", 
-                log_type="ACTION", 
+                source="SCHEDULE",
+                log_type="ACTION",
                 message=f"Triggered {action} for {dev.device_name or dev.node_id} in {room_id}"
             ))
-            
+
     if devices_in_room:
         db.commit()
+
 
 def monitor_node_health():
     db = SessionLocal()
@@ -88,10 +138,7 @@ def monitor_node_health():
 
         for node in nodes:
             is_online = False
-            caps = node.capabilities if isinstance(node.capabilities, dict) else (json.loads(node.capabilities) if isinstance(node.capabilities, str) else {})
-            if isinstance(caps, str):
-                try: caps = json.loads(caps)
-                except: caps = {}
+            caps = parse_capabilities(node.capabilities)
 
             default_tel = mqtt_shared.get_default_telemetry_interval(node.device_type)
             tel_interval = caps.get("telemetry_interval", default_tel)
@@ -137,20 +184,19 @@ def monitor_node_health():
     finally:
         db.close()
 
+
 def check_schedules_and_trigger():
     db = SessionLocal()
     try:
         now = datetime.now()
-        current_day = (now.isoweekday() % 7) + 1 
+        current_day = (now.isoweekday() % 7) + 1
         current_time = now.time()
         todays_classes = db.query(ClassSchedule).filter(ClassSchedule.day_of_week == current_day).all()
 
         for cls in todays_classes:
             start_datetime = datetime.combine(now.date(), cls.start_time)
-            end_datetime = datetime.combine(now.date(), cls.end_time)
             pre_start_datetime = start_datetime - timedelta(minutes=PRE_COOL_MINUTES)
             pre_start_time = pre_start_datetime.time()
-            class_end_time = cls.end_time
             current_secs = current_time.hour * 3600 + current_time.minute * 60 + current_time.second
             pre_start_secs = pre_start_time.hour * 3600 + pre_start_time.minute * 60 + pre_start_time.second
             start_secs = cls.start_time.hour * 3600 + cls.start_time.minute * 60 + cls.start_time.second
@@ -163,9 +209,10 @@ def check_schedules_and_trigger():
                 trigger_room_devices(db, cls.room_id, "ON", ["lighting"])
             if end_secs <= current_secs < end_secs + 60:
                 print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}. Turning off devices.")
-                trigger_room_devices(db, cls.room_id, "OFF", ["lighting", "air_control"])             
+                trigger_room_devices(db, cls.room_id, "OFF", ["lighting", "air_control"])
     finally:
         db.close()
+
 
 # =========================================================
 # 2. MQTT ENGINE
@@ -174,24 +221,29 @@ def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
         print("[Platform] Connected to MQTT Broker: Success")
         client.subscribe([
-            (mqtt_shared.MQTT_METADATA_TOPIC, 0), 
-            (mqtt_shared.MQTT_TELEMETRY_TOPIC, 0), 
+            (mqtt_shared.MQTT_METADATA_TOPIC, 0),
+            (mqtt_shared.MQTT_TELEMETRY_TOPIC, 0),
             (f"{mqtt_shared.PREFIX}/gateways/+/status", 0),
             (f"{mqtt_shared.PREFIX}/gateways/+/log", 0)
         ])
+    else:
+        print(f"[Platform] MQTT Connect Failed: reason_code={reason_code}")
+
+
+def on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
+    print(f"[Platform] Disconnected from MQTT Broker (rc={reason_code}). Reconnecting...")
+
 
 def on_message(client, userdata, msg):
-    topic, payload = msg.topic, msg.payload.decode()
+    topic, payload = msg.topic, msg.payload.decode(errors="replace")
     if "/gateways/" in topic and topic.endswith("/status"):
         try:
             gateway_id = topic.split("/")[-2]
-            # กรณีมีการล้าง Retained Message ให้ลบออกจาก RAM ทันที
             if not payload.strip():
                 mqtt_shared.gateway_statuses.pop(gateway_id, None)
                 return
             new_status = json.loads(payload).get("status", "offline")
             old_status = mqtt_shared.gateway_statuses.get(gateway_id)
-            # บันทึก SystemLog เฉพาะเหตุการณ์สดไม่บันทึกข้อความค้างตอนรีสตาร์ท
             if old_status != new_status and not msg.retain:
                 db = SessionLocal()
                 try:
@@ -204,10 +256,9 @@ def on_message(client, userdata, msg):
                     db.commit()
                 finally:
                     db.close()
-            # อัปเดตสถานะใน RAM เสมอ เพื่อให้กล่อง System Alerts บนหน้าเว็บแสดงสถานะตรงความจริง
             mqtt_shared.gateway_statuses[gateway_id] = new_status
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[MQTT Gateway Status Error] topic={topic}: {e}")
         return
 
     try:
@@ -218,35 +269,50 @@ def on_message(client, userdata, msg):
                 room_id, device_id = data.get("room_id"), data.get("device_id")
                 new_gateway_id = data.get("gateway_id")
                 incoming_caps = data.get("capabilities")
+                if not device_id:
+                    return
+
                 if room_id:
                     if not db.query(Room).filter(Room.room_id == room_id).first():
                         db.add(Room(room_id=room_id, room_name=f"Room {room_id}"))
                         db.commit()
 
                 node = db.query(Node).filter(Node.node_id == device_id).first()
+                if node and node.status == "rejected":
+                    return
+
                 if not node:
                     db.add(Node(
-                        node_id=device_id, 
-                        room_id=room_id, 
-                        gateway_id=new_gateway_id, 
-                        device_type=data.get("device_type"), 
-                        device_name=data.get("device_name"), 
-                        firmware_version=data.get("firmware_version"), 
+                        node_id=device_id,
+                        room_id=room_id,
+                        gateway_id=new_gateway_id,
+                        device_type=data.get("device_type"),
+                        device_name=data.get("device_name"),
+                        firmware_version=data.get("firmware_version"),
                         capabilities=incoming_caps,
                         status="pending"
                     ))
                     db.add(SystemLog(source="SYSTEM", log_type="INFO", message=f"New device {device_id} detected via {new_gateway_id}"))
+                    db.commit()
                 else:
-                    # node.room_id = room_id
                     node.gateway_id = new_gateway_id
                     node.device_type = data.get("device_type", node.device_type)
+                    if data.get("firmware_version"):
+                        node.firmware_version = data.get("firmware_version")
                     if incoming_caps:
-                        node.capabilities = incoming_caps             
+                        node.capabilities = incoming_caps
+                        flag_modified(node, "capabilities")
                     db.add(SystemLog(source="SYSTEM", log_type="INFO", message=f"Node {device_id} reported from Gateway {new_gateway_id} with updated config."))
-                
-                db.commit()
-                mqtt_shared.node_last_seen[device_id] = datetime.utcnow()
-                node_online_states[device_id] = True
+                    db.commit()
+
+                    if node.status == "approved":
+                        mqtt_shared.node_last_seen[device_id] = datetime.utcnow()
+                        node_online_states[device_id] = True
+
+                        # Auto-Sync Config เฉพาะ External Node (Built-in Node จะส่ง incoming_caps มาเอง)
+                        is_builtin_node = bool(incoming_caps) or (new_gateway_id and device_id.startswith(f"{new_gateway_id}-"))
+                        if not is_builtin_node:
+                            sync_approved_node_config(client, node, new_gateway_id, db)
 
             elif topic.endswith("/telemetry"):
                 device_id = data.get("device_id")
@@ -262,8 +328,10 @@ def on_message(client, userdata, msg):
 
                 sensor_values = data.get("data", {})
                 if isinstance(sensor_values, str):
-                    try: sensor_values = json.loads(sensor_values)
-                    except: sensor_values = {}
+                    try:
+                        sensor_values = json.loads(sensor_values)
+                    except Exception:
+                        sensor_values = {}
                 if isinstance(sensor_values, dict):
                     mqtt_shared.node_last_telemetry[device_id] = sensor_values
 
@@ -323,11 +391,7 @@ def on_message(client, userdata, msg):
                             if not target_node or target_node.status == "pending":
                                 continue
 
-                            # คำนวณ Timeout ตาม telemetry_interval จริงของโหนดปลายทาง
-                            t_caps = target_node.capabilities if isinstance(target_node.capabilities, dict) else (json.loads(target_node.capabilities) if isinstance(target_node.capabilities, str) else {})
-                            if isinstance(t_caps, str):
-                                try: t_caps = json.loads(t_caps)
-                                except: t_caps = {}
+                            t_caps = parse_capabilities(target_node.capabilities)
                             t_default_tel = mqtt_shared.get_default_telemetry_interval(target_node.device_type)
                             t_tel_interval = t_caps.get("telemetry_interval", t_default_tel)
                             t_timeout = max(NODE_TIMEOUT_MIN_GRACE, t_tel_interval * 3)
@@ -335,7 +399,6 @@ def on_message(client, userdata, msg):
                             is_target_online = False
                             latest_tel = None
 
-                            # เช็กออนไลน์จาก Heartbeat ใน RAM ก่อน
                             target_last_seen = mqtt_shared.node_last_seen.get(rule.target_node_id)
                             if target_last_seen:
                                 if abs((datetime.utcnow() - target_last_seen).total_seconds()) <= t_timeout:
@@ -362,7 +425,6 @@ def on_message(client, userdata, msg):
                                 is_target_online = False
 
                             if is_target_online:
-                                # เช็กสถานะล่าสุดจาก RAM ก่อน เพื่อป้องกันการสั่งงานซ้ำซ้อน
                                 target_current_state = mqtt_shared.node_last_states.get(rule.target_node_id)
                                 if target_current_state is None:
                                     if latest_tel is None:
@@ -371,8 +433,10 @@ def on_message(client, userdata, msg):
                                     if latest_tel and latest_tel.data:
                                         t_data = latest_tel.data
                                         if isinstance(t_data, str):
-                                            try: t_data = json.loads(t_data)
-                                            except: t_data = {}
+                                            try:
+                                                t_data = json.loads(t_data)
+                                            except Exception:
+                                                t_data = {}
                                         if isinstance(t_data, dict):
                                             target_current_state = t_data.get("status", "OFF")
 
@@ -391,22 +455,34 @@ def on_message(client, userdata, msg):
             elif topic.endswith("/log"):
                 gateway_id = topic.split("/")[-2]
                 level = data.get("level", "INFO").upper()
-                msg = data.get("msg", "")
+                msg_text = data.get("msg", "")
                 if level == "WARN" or level == "ERROR":
-                    hw_logger.warning(f"[{gateway_id}] {msg}")
+                    hw_logger.warning(f"[{gateway_id}] {msg_text}")
                 else:
-                    hw_logger.info(f"[{gateway_id}] {msg}")
+                    hw_logger.info(f"[{gateway_id}] {msg_text}")
         finally:
-            db.close() 
-    except Exception as e: pass
+            db.close()
+    except Exception as e:
+        print(f"[MQTT on_message Error] topic={topic}: {e}")
+
 
 def start_mqtt():
-    mqtt_shared.mqtt_client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    mqtt_shared.mqtt_client.on_connect, mqtt_shared.mqtt_client.on_message = on_connect, on_message
-    try:
-        mqtt_shared.mqtt_client.connect(mqtt_shared.MQTT_BROKER, mqtt_shared.MQTT_PORT, 60)
-        mqtt_shared.mqtt_client.loop_forever()
-    except Exception: pass
+    while True:
+        try:
+            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+            client.on_connect = on_connect
+            client.on_disconnect = on_disconnect
+            client.on_message = on_message
+            client.reconnect_delay_set(min_delay=2, max_delay=30)
+            mqtt_shared.mqtt_client = client
+
+            print(f"[Platform] Connecting to MQTT Broker {mqtt_shared.MQTT_BROKER}:{mqtt_shared.MQTT_PORT}...")
+            client.connect(mqtt_shared.MQTT_BROKER, mqtt_shared.MQTT_PORT, 60)
+            client.loop_forever(retry_first_connection=True)
+        except Exception as e:
+            print(f"[Platform] MQTT loop error: {e} -> Retrying in 5s...")
+            time.sleep(5)
+
 
 # =========================================================
 # 3. APP INITIALIZATION & LIFESPAN
@@ -429,6 +505,7 @@ def seed_default_admin():
     finally:
         db.close()
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -440,6 +517,7 @@ async def lifespan(app: FastAPI):
     scheduler.start()
     yield
     scheduler.shutdown()
+
 
 CORS_ORIGINS = [
     origin.strip()
@@ -459,9 +537,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.api_route("/", methods=["GET", "HEAD"], tags=["Core"])
 def root():
     return {"status": "running"}
+
 
 # --- Include Routers ---
 app.include_router(auth_router.router)
@@ -470,9 +550,12 @@ app.include_router(devices.router)
 app.include_router(gateways.router)
 app.include_router(automation.router)
 
+
 @app.get("/logs", tags=["Logs"])
 def get_system_logs(limit: int = 50, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     return db.query(SystemLog).order_by(SystemLog.id.desc()).limit(limit).all()
 
+
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    
