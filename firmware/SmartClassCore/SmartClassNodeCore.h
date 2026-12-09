@@ -3,8 +3,11 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <HTTPClient.h>
+#include <Update.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
 #include <Preferences.h>
@@ -35,7 +38,12 @@ public:
     _firmwareVersion = firmwareVersion;
     _bootResetReason = _readResetReasonStr();
 
-    Serial.println("\n[Core] Booting Node... Reset Reason: " + _bootResetReason);
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* nextOta = esp_ota_get_next_update_partition(NULL);
+    Serial.println("\n[Core] Booting Node... Reset Reason: " + _bootResetReason +
+                   " | FW: " + _firmwareVersion +
+                   " | Part: " + (running ? String(running->label) : String("unknown")) +
+                   " | NextOTA: " + (nextOta ? String(nextOta->label) : String("NONE")));
 
     // 1. ตรวจสอบปุ่ม BOOT (GPIO 0) ตอนเปิดเครื่องเพื่อล้างค่า NVS
     pinMode(0, INPUT_PULLUP);
@@ -112,7 +120,7 @@ public:
     _lastScanHopTime = millis();
   }
 
-  // เปิดใช้งาน Hardware Watchdog (เรียกใน setup() ของแต่ละ Node ได้เลย)
+  // เปิดใช้งาน Hardware Watchdog (รองรับทั้ง Core 2.x และ 3.x โดยไม่ขึ้น Warning)
   void enableWatchdog(uint32_t timeoutSec = 30) {
   #if defined(ESP_IDF_VERSION_VAL) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0))
     esp_task_wdt_config_t wdt_config = {
@@ -120,11 +128,16 @@ public:
       .idle_core_mask = 0,
       .trigger_panic = true
     };
-    esp_err_t err = esp_task_wdt_reconfigure(&wdt_config);
-    if (err == ESP_ERR_INVALID_STATE) {
+    esp_err_t st = esp_task_wdt_status(NULL);
+    if (st == ESP_ERR_INVALID_STATE) {
       esp_task_wdt_init(&wdt_config);
+      esp_task_wdt_add(NULL);
+    } else {
+      if (st == ESP_ERR_NOT_FOUND) {
+        esp_task_wdt_add(NULL);
+      }
+      esp_task_wdt_reconfigure(&wdt_config);
     }
-    esp_task_wdt_add(NULL);
   #else
     esp_task_wdt_init(timeoutSec, true);
     esp_task_wdt_add(NULL);
@@ -146,6 +159,7 @@ public:
     // 0.1 จัดการ Factory Reset นอก Callback
     if (_pendingFactoryReset) {
       _pendingFactoryReset = false;
+      if (_otaActive) _abortActiveOta("Factory Reset requested");
       Serial.println("[Core] Executing Factory Reset...");
       _prefs.begin("smartclass", false);
       _prefs.clear();
@@ -154,7 +168,73 @@ public:
       ESP.restart();
     }
 
-    // 0.2 จัดการ Config Packet นอก Callback (Idempotent: ไม่รีบูตหากค่าเหมือนเดิมทั้งหมด)
+    // 0.2 จัดการคำสั่ง OTA (Mode A: ESP-NOW Chunked และ Mode B: SoftAP HTTP)
+    if (_pendingOtaAbortFlag) {
+      OtaAbortPacket abortCopy;
+      portENTER_CRITICAL(&mux());
+      memcpy(&abortCopy, &_pendingOtaAbort, sizeof(OtaAbortPacket));
+      _pendingOtaAbortFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      if (_otaActive && (abortCopy.session_id == 0 || abortCopy.session_id == _otaSessionId)) {
+        _abortActiveOta("Aborted by Gateway (reason=" + String(abortCopy.reason) + ")");
+      }
+    }
+
+    if (_pendingOtaStartFlag) {
+      OtaStartPacket startCopy;
+      uint8_t senderMac[6];
+      portENTER_CRITICAL(&mux());
+      memcpy(&startCopy, &_pendingOtaStart, sizeof(OtaStartPacket));
+      memcpy(senderMac, _pendingOtaSenderMac, 6);
+      _pendingOtaStartFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      _handleOtaStartInLoop(senderMac, startCopy, now);
+    }
+
+    if (_pendingOtaDataFlag) {
+      OtaDataPacket dataCopy;
+      portENTER_CRITICAL(&mux());
+      memcpy(&dataCopy, &_pendingOtaData, sizeof(OtaDataPacket));
+      _pendingOtaDataFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      _handleOtaDataInLoop(dataCopy, now);
+    }
+
+    if (_pendingOtaEndFlag) {
+      OtaEndPacket endCopy;
+      portENTER_CRITICAL(&mux());
+      memcpy(&endCopy, &_pendingOtaEnd, sizeof(OtaEndPacket));
+      _pendingOtaEndFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      _handleOtaEndInLoop(endCopy);
+    }
+
+    if (_pendingOtaHttpFlag) {
+      OtaHttpTriggerPacket httpCopy;
+      uint8_t senderMac[6];
+      portENTER_CRITICAL(&mux());
+      memcpy(&httpCopy, &_pendingOtaHttp, sizeof(OtaHttpTriggerPacket));
+      memcpy(senderMac, _pendingOtaSenderMac, 6);
+      _pendingOtaHttpFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      _handleOtaHttpTriggerInLoop(senderMac, httpCopy, now);
+      return;
+    }
+
+    // ระหว่างรับไฟล์ OTA Mode A ให้หยุดงานปกติชั่วคราว และเช็ก Timeout 30 วินาที
+    if (_otaActive) {
+      if (now - _otaLastActivityMs >= OTA_INACTIVITY_TIMEOUT_MS) {
+        _abortActiveOta("Inactivity timeout (30s)");
+      }
+      return;
+    }
+
+    // 0.3 จัดการ Config Packet นอก Callback (Idempotent: ไม่รีบูตหากค่าเหมือนเดิมทั้งหมด)
     if (_pendingConfigApply) {
       ConfigPacket cfgCopy;
       portENTER_CRITICAL(&mux());
@@ -171,7 +251,7 @@ public:
       }
     }
 
-    // 0.3 จัดการ Command Callback นอก Wi-Fi Task
+    // 0.4 จัดการ Command Callback นอก Wi-Fi Task
     if (_pendingCommandFlag) {
       uint8_t cmdCode = 0;
       portENTER_CRITICAL(&mux());
@@ -184,7 +264,7 @@ public:
       }
     }
 
-    // 0.4 จัดการ LOCAL_ACK จาก Gateway นอก Wi-Fi Task (บันทึก NVS อย่างปลอดภัย)
+    // 0.5 จัดการ LOCAL_ACK จาก Gateway นอก Wi-Fi Task (บันทึก NVS อย่างปลอดภัย)
     if (_pendingAckReceived) {
       uint8_t gwMac[6];
       portENTER_CRITICAL(&mux());
@@ -195,7 +275,7 @@ public:
       _handleAckInLoop(gwMac, now);
     }
 
-    // 0.5 จัดการผลการส่งแพ็กเก็ต Unicast (เกณฑ์พลาดติดกัน 3 ครั้ง + Fast Retry)
+    // 0.6 จัดการผลการส่งแพ็กเก็ต Unicast (เกณฑ์พลาดติดกัน 3 ครั้ง + Fast Retry)
     int8_t sendRes = 0;
     portENTER_CRITICAL(&mux());
     sendRes = _sendResultFlag;
@@ -216,14 +296,12 @@ public:
     if (!_isChannelLocked) {
       if (_scanStartTime == 0) _scanStartTime = now;
 
-      // หากหา Gateway ไม่เจอต่อเนื่องเกิน 10 นาที -> รีบูตเพื่อรีเซ็ตภาควิทยุใหม่ทั้งหมด
       if (now - _scanStartTime >= SCAN_REBOOT_TIMEOUT_MS) {
         Serial.println("\n[Core] Scan timeout (10 min) -> Rebooting Node...");
         delay(500);
         ESP.restart();
       }
 
-      // อยู่ในช่วงพักระหว่างรอบสแกน (Scan Backoff)
       if (_isInScanBackoff) {
         unsigned long backoffMs = SCAN_BACKOFF_BASE_MS * (unsigned long)_scanRoundCount;
         if (backoffMs > SCAN_BACKOFF_MAX_MS) backoffMs = SCAN_BACKOFF_MAX_MS;
@@ -231,13 +309,12 @@ public:
         if (now - _backoffStartTime >= backoffMs) {
           _isInScanBackoff = false;
           _channelsScannedInRound = 0;
-          _lastScanHopTime = now - SCAN_HOP_INTERVAL; // พร้อมเริ่มสแกนทันที
+          _lastScanHopTime = now - SCAN_HOP_INTERVAL;
         }
         return;
       }
 
       if (now - _lastScanHopTime >= SCAN_HOP_INTERVAL) {
-        // กวาดครบ 13 ช่องแล้วยังไม่เจอ Gateway -> พัก Backoff 1 ช่วง
         if (_channelsScannedInRound >= 13) {
           _scanRoundCount++;
           _isInScanBackoff = true;
@@ -290,7 +367,7 @@ public:
       return;
     }
 
-    // 4. ส่ง Telemetry แรกหลังล็อกช่องสำเร็จ 3 วินาที (เพื่อให้ Dashboard ขึ้น Online ทันทีหลังบูต/กู้คืน)
+    // 4. ส่ง Telemetry แรกหลังล็อกช่องสำเร็จ 3 วินาที
     if (!_initialTelemetrySent && (now - _channelLockedAt >= INITIAL_TELEMETRY_DELAY_MS)) {
       _initialTelemetrySent = true;
       sendTelemetryNow();
@@ -305,7 +382,7 @@ public:
   }
 
   void sendTelemetryNow() {
-    if (!_isChannelLocked || !_isConfigured) return;
+    if (!_isChannelLocked || !_isConfigured || _otaActive) return;
 
     TelemetryPacket pkt = {};
     pkt.msg_type = MSG_TYPE_TELEMETRY;
@@ -326,6 +403,7 @@ public:
   }
 
   void sendMetadata() {
+    if (_otaActive) return;
     MetadataPacket pkt = {};
     pkt.msg_type = MSG_TYPE_METADATA;
     strncpy(pkt.device_id, _deviceId.c_str(), sizeof(pkt.device_id) - 1);
@@ -343,7 +421,8 @@ public:
   // Getters
   bool isConfigured() const          { return _isConfigured; }
   bool isChannelLocked() const       { return _isChannelLocked; }
-  bool isReady() const               { return _isChannelLocked && _isConfigured; }
+  bool isOtaInProgress() const       { return _otaActive; }
+  bool isReady() const               { return _isChannelLocked && _isConfigured && !_otaActive; }
   int getSamplingInterval() const    { return _samplingInterval; }
   int getTelemetryInterval() const   { return _telemetryInterval; }
   uint8_t getPin1() const            { return _pin1; }
@@ -354,7 +433,6 @@ public:
   String getResetReason() const      { return _bootResetReason; }
 
 private:
-  // ใช้ static local variable เพื่อรองรับทั้ง C++11 (ESP32 Core 2.x) และ C++17+ (Core 3.x)
   static SmartClassNodeCore*& instance() {
     static SmartClassNodeCore* inst = nullptr;
     return inst;
@@ -379,12 +457,388 @@ private:
     }
   }
 
+  void _confirmOtaImageIfPending() {
+    if (_otaBootConfirmed) return;
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    if (!running) {
+      _otaBootConfirmed = true;
+      return;
+    }
+    esp_ota_img_states_t ota_state;
+    if (esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
+      if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+        if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+          Serial.println("[OTA] Running node image verified & marked valid (Rollback cancelled)");
+        }
+      }
+    }
+    _otaBootConfirmed = true;
+  }
+
   void _setWifiChannel(int ch) {
     esp_wifi_set_promiscuous(true);
     esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
     esp_wifi_set_promiscuous(false);
   }
 
+  void _ensureGatewayPeer(const uint8_t* mac) {
+    memcpy(_gatewayAddress, mac, 6);
+    if (!esp_now_is_peer_exist(_gatewayAddress)) {
+      esp_now_peer_info_t peerInfo = {};
+      memcpy(peerInfo.peer_addr, _gatewayAddress, 6);
+      peerInfo.channel = 0;
+      peerInfo.encrypt = false;
+      esp_now_add_peer(&peerInfo);
+    }
+  }
+
+  // ==========================================
+  // OTA HELPERS (MODE A: ESP-NOW CHUNKED & MODE B: SOFTAP HTTP)
+  // ==========================================
+  void _sendOtaAck(uint16_t sessionId, uint16_t chunkIndex, uint8_t status) {
+    OtaAckPacket ack = {};
+    ack.msg_type = MSG_TYPE_OTA_ACK;
+    ack.session_id = sessionId;
+    ack.chunk_index = chunkIndex;
+    ack.status = status;
+    strncpy(ack.device_id, _deviceId.c_str(), sizeof(ack.device_id) - 1);
+    esp_now_send(_gatewayAddress, (uint8_t*)&ack, sizeof(ack));
+  }
+
+  void _abortActiveOta(const String& reason) {
+    Serial.println("[OTA] Aborted: " + reason);
+    if (Update.isRunning()) {
+      Update.abort();
+    }
+    portENTER_CRITICAL(&mux());
+    _otaActive = false;
+    portEXIT_CRITICAL(&mux());
+    _otaSessionId = 0;
+    _otaTotalSize = 0;
+    _otaTotalChunks = 0;
+    _otaExpectedChunk = 0;
+    _otaWrittenBytes = 0;
+    _otaLastLoggedPct = -1;
+  }
+
+  void _handleOtaStartInLoop(const uint8_t* senderMac, const OtaStartPacket& pkt, unsigned long now) {
+    _ensureGatewayPeer(senderMac);
+
+    if (_otaActive) {
+      _abortActiveOta("Restarted by new OTA_START");
+    }
+
+    char verBuf[sizeof(pkt.version) + 1] = {0};
+    memcpy(verBuf, pkt.version, sizeof(pkt.version));
+    char md5Buf[sizeof(pkt.md5) + 1] = {0};
+    memcpy(md5Buf, pkt.md5, sizeof(pkt.md5));
+
+    Serial.printf("\n[OTA-A] START | Session:%u | Size:%uB | Chunks:%u | Ver:%s\n",
+                  pkt.session_id, (unsigned int)pkt.total_size, pkt.total_chunks, verBuf);
+
+    const esp_partition_t* nextOta = esp_ota_get_next_update_partition(NULL);
+    if (!nextOta || pkt.total_size == 0 || pkt.total_size > nextOta->size) {
+      Serial.printf("[OTA-A] Size error! Firmware=%uB, Slot=%uB\n",
+                    (unsigned int)pkt.total_size, nextOta ? (unsigned int)nextOta->size : 0U);
+      _sendOtaAck(pkt.session_id, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_SIZE);
+      return;
+    }
+
+    if (!Update.begin(pkt.total_size, U_FLASH)) {
+      Serial.println("[OTA-A] Update.begin() failed: " + String(Update.errorString()));
+      _sendOtaAck(pkt.session_id, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_BEGIN);
+      return;
+    }
+
+    if (strlen(md5Buf) == 32) {
+      String md5Str = String(md5Buf);
+      md5Str.toLowerCase();
+      Update.setMD5(md5Str.c_str());
+      Serial.println("[OTA-A] MD5 check enabled: " + md5Str);
+    }
+
+    portENTER_CRITICAL(&mux());
+    _otaActive = true;
+    portEXIT_CRITICAL(&mux());
+
+    _otaSessionId = pkt.session_id;
+    _otaTotalSize = pkt.total_size;
+    _otaTotalChunks = pkt.total_chunks;
+    _otaExpectedChunk = 0;
+    _otaWrittenBytes = 0;
+    _otaLastLoggedPct = -1;
+    _otaLastActivityMs = now;
+
+    _sendOtaAck(_otaSessionId, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_READY);
+  }
+
+  void _handleOtaDataInLoop(OtaDataPacket& pkt, unsigned long now) {
+    if (!_otaActive || pkt.session_id != _otaSessionId) {
+      _sendOtaAck(pkt.session_id, pkt.chunk_index, OTA_STATUS_ERR_SESSION);
+      return;
+    }
+
+    _otaLastActivityMs = now;
+
+    // กรณี Gateway ไม่ได้รับ ACK ก่อนหน้าแล้วส่งก้อนเดิมซ้ำ -> ตอบ OK ซ้ำโดยไม่เขียนทับ
+    if (_otaExpectedChunk > 0 && pkt.chunk_index == _otaExpectedChunk - 1) {
+      _sendOtaAck(_otaSessionId, pkt.chunk_index, OTA_STATUS_OK);
+      return;
+    }
+
+    // ลำดับก้อนไม่ตรง -> ขอก้อนที่คาดหวังใหม่
+    if (pkt.chunk_index != _otaExpectedChunk) {
+      _sendOtaAck(_otaSessionId, _otaExpectedChunk, OTA_STATUS_RETRY);
+      return;
+    }
+
+    if (pkt.data_len == 0 || pkt.data_len > OTA_CHUNK_MAX_BYTES) {
+      _sendOtaAck(_otaSessionId, pkt.chunk_index, OTA_STATUS_ERR_CRC);
+      return;
+    }
+
+    uint16_t calcCrc = smartClassCrc16(pkt.data, pkt.data_len);
+    if (calcCrc != pkt.crc16) {
+      Serial.printf("[OTA-A] CRC mismatch at chunk %u (calc=0x%04X, pkt=0x%04X)\n",
+                    pkt.chunk_index, calcCrc, pkt.crc16);
+      _sendOtaAck(_otaSessionId, pkt.chunk_index, OTA_STATUS_ERR_CRC);
+      return;
+    }
+
+    size_t written = Update.write(pkt.data, pkt.data_len);
+    if (written != pkt.data_len) {
+      Serial.println("[OTA-A] Flash write error: " + String(Update.errorString()));
+      _sendOtaAck(_otaSessionId, pkt.chunk_index, OTA_STATUS_ERR_WRITE);
+      _abortActiveOta("Flash write failed");
+      return;
+    }
+
+    _otaWrittenBytes += written;
+    _otaExpectedChunk++;
+    _sendOtaAck(_otaSessionId, pkt.chunk_index, OTA_STATUS_OK);
+
+    int pct = (int)((_otaWrittenBytes * 100ULL) / _otaTotalSize);
+    if (pct >= _otaLastLoggedPct + 20 || pct == 100) {
+      _otaLastLoggedPct = (pct / 20) * 20;
+      Serial.printf("[OTA-A] Progress: %d%% (%u / %u bytes, chunk %u/%u)\n",
+                    pct, (unsigned int)_otaWrittenBytes, (unsigned int)_otaTotalSize,
+                    _otaExpectedChunk, _otaTotalChunks);
+    }
+  }
+
+  void _handleOtaEndInLoop(const OtaEndPacket& pkt) {
+    if (!_otaActive || pkt.session_id != _otaSessionId) {
+      _sendOtaAck(pkt.session_id, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_SESSION);
+      return;
+    }
+
+    if (_otaWrittenBytes != _otaTotalSize || _otaWrittenBytes != pkt.total_size) {
+      Serial.printf("[OTA-A] Size mismatch on END (%u != %u)\n",
+                    (unsigned int)_otaWrittenBytes, (unsigned int)_otaTotalSize);
+      _sendOtaAck(_otaSessionId, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_WRITE);
+      _abortActiveOta("Total size mismatch");
+      return;
+    }
+
+    if (Update.end(true) && Update.isFinished()) {
+      Serial.println("[OTA-A] Flash & MD5 verified! Sending DONE ACK and rebooting...");
+      _sendOtaAck(_otaSessionId, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_DONE);
+      delay(400);
+      ESP.restart();
+    } else {
+      Serial.println("[OTA-A] Update.end() failed: " + String(Update.errorString()));
+      _sendOtaAck(_otaSessionId, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_MD5);
+      _abortActiveOta("MD5 or finalize failed");
+    }
+  }
+
+  void _restoreEspNowAfterHttpOta() {
+    WiFi.disconnect(true);
+    delay(100);
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect();
+    _setWifiChannel(_currentChannel);
+
+    if (esp_now_init() != ESP_OK) {
+      Serial.println("[OTA-B] Failed to restore ESP-NOW -> Rebooting...");
+      delay(500);
+      ESP.restart();
+    }
+    esp_now_register_recv_cb(_onDataRecv);
+    esp_now_register_send_cb(_onDataSent);
+
+    esp_now_peer_info_t bPeer = {};
+    memcpy(bPeer.peer_addr, _broadcastAddress, 6);
+    bPeer.channel = 0;
+    bPeer.encrypt = false;
+    esp_now_add_peer(&bPeer);
+
+    esp_now_peer_info_t gPeer = {};
+    memcpy(gPeer.peer_addr, _gatewayAddress, 6);
+    gPeer.channel = 0;
+    gPeer.encrypt = false;
+    esp_now_add_peer(&gPeer);
+
+    Serial.println("[OTA-B] Restored ESP-NOW on Channel " + String(_currentChannel));
+  }
+
+  void _handleOtaHttpTriggerInLoop(const uint8_t* senderMac, const OtaHttpTriggerPacket& pkt, unsigned long now) {
+    (void)now;
+    _ensureGatewayPeer(senderMac);
+
+    if (_otaActive) {
+      _abortActiveOta("Switching to Mode B (SoftAP HTTP)");
+    }
+
+    char ssidBuf[sizeof(pkt.ssid) + 1] = {0};
+    char passBuf[sizeof(pkt.password) + 1] = {0};
+    char pathBuf[sizeof(pkt.path) + 1] = {0};
+    char verBuf[sizeof(pkt.version) + 1] = {0};
+    char md5Buf[sizeof(pkt.md5) + 1] = {0};
+    memcpy(ssidBuf, pkt.ssid, sizeof(pkt.ssid));
+    memcpy(passBuf, pkt.password, sizeof(pkt.password));
+    memcpy(pathBuf, pkt.path, sizeof(pkt.path));
+    memcpy(verBuf, pkt.version, sizeof(pkt.version));
+    memcpy(md5Buf, pkt.md5, sizeof(pkt.md5));
+
+    const esp_partition_t* nextOta = esp_ota_get_next_update_partition(NULL);
+    if (!nextOta || (pkt.total_size > 0 && pkt.total_size > nextOta->size)) {
+      Serial.println("[OTA-B] Insufficient OTA partition size!");
+      _sendOtaAck(pkt.session_id, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_SIZE);
+      return;
+    }
+
+    portENTER_CRITICAL(&mux());
+    _otaActive = true;
+    portEXIT_CRITICAL(&mux());
+
+    Serial.printf("\n[OTA-B] HTTP Fallback Triggered | Session:%u | SSID:%s | Port:%u | Path:%s | Ver:%s\n",
+                  pkt.session_id, ssidBuf, pkt.port, pathBuf, verBuf);
+
+    // ตอบ READY ผ่าน ESP-NOW ก่อนสลับไปต่อ SoftAP ของ Gateway
+    _sendOtaAck(pkt.session_id, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_READY);
+    delay(200);
+
+    esp_now_deinit();
+    WiFi.disconnect(true);
+    delay(100);
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssidBuf, passBuf);
+
+    Serial.print("[OTA-B] Connecting to Gateway SoftAP");
+    unsigned long wifiStart = millis();
+    while (WiFi.status() != WL_CONNECTED && (millis() - wifiStart < OTA_HTTP_WIFI_TIMEOUT_MS)) {
+      feedWatchdog();
+      delay(250);
+      Serial.print(".");
+    }
+
+    bool otaSuccess = false;
+    if (WiFi.status() == WL_CONNECTED) {
+      String gwIp = WiFi.gatewayIP().toString();
+      if (gwIp == "0.0.0.0") gwIp = "192.168.4.1";
+      String url = "http://" + gwIp + ":" + String(pkt.port) + String(pathBuf);
+      Serial.println("\n[OTA-B] Connected! Downloading: " + url);
+
+      WiFiClient client;
+      HTTPClient http;
+      http.setTimeout(15000);
+      if (http.begin(client, url)) {
+        feedWatchdog();
+        int httpCode = http.GET();
+        feedWatchdog();
+
+        if (httpCode == HTTP_CODE_OK) {
+          int contentLen = http.getSize();
+          size_t expectedSize = (contentLen > 0) ? (size_t)contentLen : (size_t)pkt.total_size;
+
+          if (expectedSize > 0 && expectedSize <= nextOta->size && Update.begin(expectedSize, U_FLASH)) {
+            if (strlen(md5Buf) == 32) {
+              String md5Str = String(md5Buf);
+              md5Str.toLowerCase();
+              Update.setMD5(md5Str.c_str());
+            }
+
+            WiFiClient* stream = http.getStreamPtr();
+            uint8_t buff[4096];
+            size_t writtenTotal = 0;
+            int lastPct = -1;
+            unsigned long lastDataMs = millis();
+            bool streamOk = true;
+
+            while (writtenTotal < expectedSize) {
+              feedWatchdog();
+              size_t avail = stream->available();
+              if (avail > 0) {
+                size_t toRead = (avail > sizeof(buff)) ? sizeof(buff) : avail;
+                int readLen = stream->readBytes(buff, toRead);
+                if (readLen > 0) {
+                  if (Update.write(buff, (size_t)readLen) != (size_t)readLen) {
+                    Serial.println("[OTA-B] Flash write error: " + String(Update.errorString()));
+                    streamOk = false;
+                    break;
+                  }
+                  writtenTotal += (size_t)readLen;
+                  lastDataMs = millis();
+
+                  int pct = (int)((writtenTotal * 100ULL) / expectedSize);
+                  if (pct >= lastPct + 25 || pct == 100) {
+                    lastPct = (pct / 25) * 25;
+                    Serial.printf("[OTA-B] Progress: %d%% (%u / %u bytes)\n",
+                                  pct, (unsigned int)writtenTotal, (unsigned int)expectedSize);
+                  }
+                }
+              } else {
+                if (!http.connected() && stream->available() == 0) {
+                  Serial.println("[OTA-B] Connection closed early!");
+                  streamOk = false;
+                  break;
+                }
+                if (millis() - lastDataMs >= OTA_HTTP_STREAM_TIMEOUT_MS) {
+                  Serial.println("[OTA-B] Download stalled (20s timeout)");
+                  streamOk = false;
+                  break;
+                }
+                delay(10);
+              }
+            }
+
+            if (streamOk && Update.end(true) && Update.isFinished()) {
+              otaSuccess = true;
+            } else {
+              Serial.println("[OTA-B] Finalize/MD5 failed: " + String(Update.errorString()));
+              Update.abort();
+            }
+          } else {
+            Serial.println("[OTA-B] Invalid size or Update.begin() failed");
+          }
+        } else {
+          Serial.printf("[OTA-B] HTTP GET failed, code=%d\n", httpCode);
+        }
+        http.end();
+      }
+    } else {
+      Serial.println("\n[OTA-B] Failed to connect to Gateway SoftAP (15s timeout)");
+    }
+
+    if (otaSuccess) {
+      Serial.println("[OTA-B] HTTP OTA SUCCESS! Rebooting Node...");
+      WiFi.disconnect(true);
+      delay(300);
+      ESP.restart();
+    }
+
+    // หาก Mode B พลาด -> คืนค่า ESP-NOW กลับช่องเดิมและแจ้ง Gateway
+    _restoreEspNowAfterHttpOta();
+    portENTER_CRITICAL(&mux());
+    _otaActive = false;
+    portEXIT_CRITICAL(&mux());
+    _sendOtaAck(pkt.session_id, OTA_CHUNK_CTRL_INDEX, OTA_STATUS_ERR_HTTP);
+  }
+
+  // ==========================================
+  // CHANNEL SCAN, RETRY & CONFIG HELPERS
+  // ==========================================
   void _startChannelScan(unsigned long now) {
     portENTER_CRITICAL(&mux());
     _isChannelLocked = false;
@@ -402,7 +856,6 @@ private:
     _isInScanBackoff = false;
     _channelsScannedInRound = 1;
 
-    // ลองส่ง Metadata บนช่องเดิมก่อน เผื่อ Gateway แค่รีบูตบนช่องเดิม
     sendMetadata();
     _lastScanHopTime = now;
   }
@@ -425,15 +878,7 @@ private:
     _unackedMetadataCount = 0;
     _consecutiveSendFails = 0;
     _pendingRetry = false;
-    memcpy(_gatewayAddress, gwMac, 6);
-
-    if (!esp_now_is_peer_exist(_gatewayAddress)) {
-      esp_now_peer_info_t peerInfo = {};
-      memcpy(peerInfo.peer_addr, _gatewayAddress, 6);
-      peerInfo.channel = 0;
-      peerInfo.encrypt = false;
-      esp_now_add_peer(&peerInfo);
-    }
+    _ensureGatewayPeer(gwMac);
 
     if (!_isChannelLocked) {
       unsigned long scanDuration = (_scanStartTime > 0) ? (now - _scanStartTime) : 0;
@@ -450,7 +895,9 @@ private:
       _scanStartTime = 0;
       _initialTelemetrySent = false;
 
-      // บันทึก NVS เฉพาะเมื่อช่องสัญญาณเปลี่ยนจากค่าเดิมเพื่อถนอม Flash
+      // ยืนยัน OTA Partition เมื่อบูตใหม่แล้วจับคู่ Gateway สำเร็จ (ยกเลิก Rollback)
+      _confirmOtaImageIfPending();
+
       if (_savedChannel != _currentChannel) {
         _prefs.begin("smartclass", false);
         _prefs.putInt("channel", _currentChannel);
@@ -531,10 +978,10 @@ private:
   }
   #endif
 
-  // ทำงานใน Wi-Fi Task: ห้ามเขียน NVS หรือทำงานบล็อกนาน ให้ส่ง Flag ไปจัดการใน loop()
+  // ทำงานใน Wi-Fi Task: ห้ามเขียน NVS/Flash ให้ส่ง Flag ไปจัดการใน loop()
   void handleDataSent(esp_now_send_status_t status) {
     portENTER_CRITICAL(&mux());
-    if (_isChannelLocked && _isConfigured) {
+    if (_isChannelLocked && _isConfigured && !_otaActive) {
       _sendResultFlag = (status == ESP_NOW_SEND_SUCCESS) ? 1 : -1;
     }
     portEXIT_CRITICAL(&mux());
@@ -573,6 +1020,50 @@ private:
       _pendingCommandCode = pkt->command_code;
       _pendingCommandFlag = true;
       portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    // 4. OTA PACKETS (10-15)
+    if (msgType == MSG_TYPE_OTA_START && len == sizeof(OtaStartPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(_pendingOtaSenderMac, mac, 6);
+      memcpy(&_pendingOtaStart, incomingData, sizeof(OtaStartPacket));
+      _pendingOtaStartFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    if (msgType == MSG_TYPE_OTA_DATA && len == sizeof(OtaDataPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(&_pendingOtaData, incomingData, sizeof(OtaDataPacket));
+      _pendingOtaDataFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    if (msgType == MSG_TYPE_OTA_END && len == sizeof(OtaEndPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(&_pendingOtaEnd, incomingData, sizeof(OtaEndPacket));
+      _pendingOtaEndFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    if (msgType == MSG_TYPE_OTA_ABORT && len == sizeof(OtaAbortPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(&_pendingOtaAbort, incomingData, sizeof(OtaAbortPacket));
+      _pendingOtaAbortFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    if (msgType == MSG_TYPE_OTA_HTTP_TRIGGER && len == sizeof(OtaHttpTriggerPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(_pendingOtaSenderMac, mac, 6);
+      memcpy(&_pendingOtaHttp, incomingData, sizeof(OtaHttpTriggerPacket));
+      _pendingOtaHttpFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
     }
   }
 
@@ -583,8 +1074,11 @@ private:
   String _bootResetReason = "UNKNOWN";
 
   bool _wdtEnabled = false;
+  bool _otaBootConfirmed = false;
   volatile bool _isConfigured = false;
   volatile bool _isChannelLocked = false;
+  volatile bool _otaActive = false;
+
   int _samplingInterval = 5;
   int _telemetryInterval = 300;
 
@@ -613,15 +1107,27 @@ private:
   unsigned long _metadataInterval = 5000;
   unsigned long _nextJitterMs = 500;
 
-  // ค่าปรับจูน Auto-Recovery และ Channel Scan
-  static const unsigned long SCAN_HOP_INTERVAL          = 600UL;    // รอ ACK ช่องละ 600ms
-  static const unsigned long SCAN_BACKOFF_BASE_MS       = 5000UL;   // พักหลังกวาดครบ 13 ช่อง (เพิ่มทีละ 5s)
-  static const unsigned long SCAN_BACKOFF_MAX_MS        = 30000UL;  // พักสูงสุด 30 วินาที
-  static const unsigned long SCAN_REBOOT_TIMEOUT_MS     = 600000UL; // หาไม่เจอเกิน 10 นาที -> รีบูต
-  static const unsigned long SEND_RETRY_DELAY_MS        = 2000UL;   // ลองส่งซ้ำเร็วทุก 2 วินาที
-  static const unsigned long INITIAL_TELEMETRY_DELAY_MS = 3000UL;   // ส่งข้อมูลแรกหลังล็อกช่อง 3 วินาที
+  // สถานะรอบ OTA Mode A
+  uint16_t _otaSessionId = 0;
+  uint32_t _otaTotalSize = 0;
+  uint16_t _otaTotalChunks = 0;
+  uint16_t _otaExpectedChunk = 0;
+  uint32_t _otaWrittenBytes = 0;
+  int      _otaLastLoggedPct = -1;
+  unsigned long _otaLastActivityMs = 0;
+
+  // ค่าปรับจูน Auto-Recovery, Channel Scan และ OTA
+  static const unsigned long SCAN_HOP_INTERVAL          = 600UL;
+  static const unsigned long SCAN_BACKOFF_BASE_MS       = 5000UL;
+  static const unsigned long SCAN_BACKOFF_MAX_MS        = 30000UL;
+  static const unsigned long SCAN_REBOOT_TIMEOUT_MS     = 600000UL;
+  static const unsigned long SEND_RETRY_DELAY_MS        = 2000UL;
+  static const unsigned long INITIAL_TELEMETRY_DELAY_MS = 3000UL;
   static const unsigned long MAX_METADATA_INTERVAL      = 300000UL;
-  static const int MAX_CONSECUTIVE_SEND_FAILS           = 3;        // พลาดติดกัน 3 ครั้งจึงปลดล็อกช่อง
+  static const unsigned long OTA_INACTIVITY_TIMEOUT_MS  = 30000UL;
+  static const unsigned long OTA_HTTP_WIFI_TIMEOUT_MS   = 15000UL;
+  static const unsigned long OTA_HTTP_STREAM_TIMEOUT_MS = 20000UL;
+  static const int MAX_CONSECUTIVE_SEND_FAILS           = 3;
 
   uint8_t _broadcastAddress[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
   uint8_t _gatewayAddress[6]   = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -635,6 +1141,19 @@ private:
   volatile int8_t _sendResultFlag    = 0;
   uint8_t _pendingGatewayMac[6]      = {0};
   ConfigPacket _pendingConfig        = {};
+
+  // บัฟเฟอร์คำสั่ง OTA ข้าม Task
+  volatile bool _pendingOtaStartFlag = false;
+  volatile bool _pendingOtaDataFlag  = false;
+  volatile bool _pendingOtaEndFlag   = false;
+  volatile bool _pendingOtaAbortFlag = false;
+  volatile bool _pendingOtaHttpFlag  = false;
+  uint8_t _pendingOtaSenderMac[6]    = {0};
+  OtaStartPacket       _pendingOtaStart = {};
+  OtaDataPacket        _pendingOtaData  = {};
+  OtaEndPacket         _pendingOtaEnd   = {};
+  OtaAbortPacket       _pendingOtaAbort = {};
+  OtaHttpTriggerPacket _pendingOtaHttp  = {};
 
   TelemetryFillCallback _telemetryFillCb = nullptr;
   CommandCallback _commandCb = nullptr;
