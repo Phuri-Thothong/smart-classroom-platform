@@ -74,3 +74,19 @@ class User(Base):
     role = Column(String, default="viewer", nullable=False)  # 'admin' | 'viewer'
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class FirmwareRelease(Base):
+    __tablename__ = "firmware_releases"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    target_type = Column(String, nullable=False, index=True)  # 'gateway' | 'node'
+    device_type = Column(String, nullable=True, index=True)   # 'gateway_s3' | 'multi_sensor' | ...
+    version = Column(String, nullable=False)
+    filename = Column(String, nullable=False)
+    storage_path = Column(String, unique=True, nullable=False)
+    file_size = Column(Integer, nullable=False)
+    md5 = Column(String, nullable=False)
+    release_notes = Column(String, nullable=True)
+    uploaded_by = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    

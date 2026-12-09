@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from sqlalchemy.orm.attributes import flag_modified
 from database import get_db
-from models import Node, Telemetry, SystemLog, User
+from models import Node, Telemetry, SystemLog, User, FirmwareRelease
+import supabase_storage
 from schemas import DeviceConfig, NodeOtaRequest
 from auth import get_current_user, require_admin
 import mqtt_shared
@@ -416,25 +417,51 @@ def trigger_node_ota(
     if gw_status != "online":
         raise HTTPException(status_code=409, detail=f"Gateway '{target_gw}' is currently offline")
 
+    resolved_url = req.url or ""
+    resolved_version = req.version or ""
+    resolved_md5 = req.md5 or ""
+    source_mode = "custom_url"
+
+    if req.firmware_id is not None:
+        release = db.query(FirmwareRelease).filter(FirmwareRelease.id == req.firmware_id).first()
+        if not release:
+            raise HTTPException(status_code=404, detail="Firmware release not found")
+        if release.target_type != "node":
+            raise HTTPException(status_code=400, detail="Selected firmware release is not for a Node")
+
+        node_dt = (node.device_type or "").strip().lower()
+        rel_dt = (release.device_type or "").strip().lower()
+        if rel_dt and node_dt and rel_dt != node_dt:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Firmware type mismatch: release is for '{rel_dt}', but target node is '{node_dt}'",
+            )
+
+        resolved_url = supabase_storage.create_signed_download_url(release.storage_path)
+        resolved_version = release.version
+        resolved_md5 = release.md5
+        source_mode = "registry"
+
     payload = {
         "device_id": device_id,
         "gateway_id": target_gw,
-        "url": req.url,
-        "version": req.version,
-        "md5": req.md5,
+        "url": resolved_url,
+        "version": resolved_version,
+        "md5": resolved_md5,
         "mode": req.mode,
     }
     topic = mqtt_shared.MQTT_NODE_OTA_TOPIC.format(device_id)
     mqtt_shared.mqtt_client.publish(topic, json.dumps({"type": "ota", "payload": payload}))
 
-    ver_label = req.version or "latest"
+    ver_label = resolved_version or "latest"
+    src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
     db.add(
         SystemLog(
             source="MANUAL",
             log_type="ACTION",
             message=(
                 f"Admin '{admin.username}' triggered Node OTA for {device_id} "
-                f"via {target_gw} (mode: {req.mode}, target: {ver_label})"
+                f"via {target_gw} (mode: {req.mode}, target: {ver_label}, source: {src_note})"
             ),
         )
     )
@@ -443,9 +470,12 @@ def trigger_node_ota(
     return {
         "status": "queued",
         "target_type": "node",
+        "source": source_mode,
+        "firmware_id": req.firmware_id,
         "device_id": device_id,
         "gateway_id": target_gw,
         "mode": req.mode,
+        "version": resolved_version,
+        "md5": resolved_md5,
         "topic": topic,
-        "payload": payload,
     }

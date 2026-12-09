@@ -1,5 +1,5 @@
 import re
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, Dict, Literal
 from datetime import datetime
 
@@ -40,18 +40,39 @@ class ScheduleCreate(BaseModel):
 
 
 # ==========================================
-# OTA UPDATE SCHEMAS (Phase 2 & Phase 3)
+# OTA UPDATE & FIRMWARE REGISTRY SCHEMAS
 # ==========================================
+class FirmwareReleaseResponse(BaseModel):
+    id: int
+    target_type: str
+    device_type: Optional[str] = None
+    version: str
+    filename: str
+    file_size: int
+    md5: str
+    release_notes: Optional[str] = None
+    uploaded_by: str
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
 class GatewayOtaRequest(BaseModel):
-    url: str = Field(..., min_length=10, max_length=512)
+    firmware_id: Optional[int] = Field(default=None, gt=0)
+    url: Optional[str] = Field(default=None, max_length=1024)
     version: Optional[str] = Field(default="", max_length=32)
     md5: Optional[str] = Field(default="", max_length=32)
     force: bool = False
 
     @field_validator("url")
     @classmethod
-    def validate_url(cls, v: str) -> str:
+    def validate_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
         cleaned = v.strip()
+        if not cleaned:
+            return None
         if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
             raise ValueError("Firmware URL must start with http:// or https://")
         return cleaned
@@ -69,9 +90,16 @@ class GatewayOtaRequest(BaseModel):
             raise ValueError("MD5 must be a 32-character hexadecimal string")
         return cleaned
 
+    @model_validator(mode="after")
+    def require_source(self):
+        if self.firmware_id is None and not self.url:
+            raise ValueError("Either firmware_id or url must be provided")
+        return self
+
 
 class NodeOtaRequest(BaseModel):
-    url: str = Field(..., min_length=10, max_length=512)
+    firmware_id: Optional[int] = Field(default=None, gt=0)
+    url: Optional[str] = Field(default=None, max_length=1024)
     version: Optional[str] = Field(default="", max_length=32)
     md5: Optional[str] = Field(default="", max_length=32)
     mode: Literal["auto", "espnow", "http"] = "auto"
@@ -79,8 +107,12 @@ class NodeOtaRequest(BaseModel):
 
     @field_validator("url")
     @classmethod
-    def validate_url(cls, v: str) -> str:
+    def validate_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
         cleaned = v.strip()
+        if not cleaned:
+            return None
         if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
             raise ValueError("Firmware URL must start with http:// or https://")
         return cleaned
@@ -105,6 +137,12 @@ class NodeOtaRequest(BaseModel):
             return None
         cleaned = v.strip()
         return cleaned or None
+
+    @model_validator(mode="after")
+    def require_source(self):
+        if self.firmware_id is None and not self.url:
+            raise ValueError("Either firmware_id or url must be provided")
+        return self
 
 
 # ==========================================
@@ -139,4 +177,3 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
-        

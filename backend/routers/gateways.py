@@ -2,10 +2,11 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
-from models import Node, SystemLog, User
+from models import Node, SystemLog, User, FirmwareRelease
 from schemas import GatewayOtaRequest
 from auth import get_current_user, require_admin
 import mqtt_shared
+import supabase_storage
 
 router = APIRouter(prefix="/gateways", tags=["Gateways"])
 
@@ -34,22 +35,40 @@ def trigger_gateway_ota(
     if gw_status != "online":
         raise HTTPException(status_code=409, detail=f"Gateway '{gw_id}' is currently offline")
 
+    resolved_url = req.url or ""
+    resolved_version = req.version or ""
+    resolved_md5 = req.md5 or ""
+    source_mode = "custom_url"
+
+    if req.firmware_id is not None:
+        release = db.query(FirmwareRelease).filter(FirmwareRelease.id == req.firmware_id).first()
+        if not release:
+            raise HTTPException(status_code=404, detail="Firmware release not found")
+        if release.target_type != "gateway":
+            raise HTTPException(status_code=400, detail="Selected firmware release is not for a Gateway")
+
+        resolved_url = supabase_storage.create_signed_download_url(release.storage_path)
+        resolved_version = release.version
+        resolved_md5 = release.md5
+        source_mode = "registry"
+
     payload = {
         "gateway_id": gw_id,
-        "url": req.url,
-        "version": req.version,
-        "md5": req.md5,
+        "url": resolved_url,
+        "version": resolved_version,
+        "md5": resolved_md5,
         "force": req.force,
     }
     topic = mqtt_shared.MQTT_GATEWAY_OTA_TOPIC.format(gw_id)
     mqtt_shared.mqtt_client.publish(topic, json.dumps({"type": "ota", "payload": payload}))
 
-    ver_label = req.version or "latest"
+    ver_label = resolved_version or "latest"
+    src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
     db.add(
         SystemLog(
             source="MANUAL",
             log_type="ACTION",
-            message=f"Admin '{admin.username}' triggered Gateway OTA for {gw_id} (target: {ver_label})",
+            message=f"Admin '{admin.username}' triggered Gateway OTA for {gw_id} (target: {ver_label}, source: {src_note})",
         )
     )
     db.commit()
@@ -57,7 +76,10 @@ def trigger_gateway_ota(
     return {
         "status": "queued",
         "target_type": "gateway",
+        "source": source_mode,
+        "firmware_id": req.firmware_id,
         "gateway_id": gw_id,
+        "version": resolved_version,
+        "md5": resolved_md5,
         "topic": topic,
-        "payload": payload,
     }

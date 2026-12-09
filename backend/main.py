@@ -17,12 +17,12 @@ from dotenv import load_dotenv
 
 # --- Import Database Tools & Shared Variables ---
 from database import engine, Base, SessionLocal, get_db
-from models import Node, Room, Telemetry, AutomationRule, ClassSchedule, SystemLog, User
+from models import Node, Room, Telemetry, AutomationRule, ClassSchedule, SystemLog, User, FirmwareRelease
 from auth import hash_password, get_current_user
 import mqtt_shared
 
 # --- Import Routers ---
-from routers import rooms, devices, gateways, automation, auth as auth_router
+from routers import rooms, devices, gateways, automation, auth as auth_router, firmware
 
 # --- โหลดค่า Configuration จาก .env ---
 load_dotenv()
@@ -460,6 +460,13 @@ def on_message(client, userdata, msg):
                     hw_logger.warning(f"[{gateway_id}] {msg_text}")
                 else:
                     hw_logger.info(f"[{gateway_id}] {msg_text}")
+                if "[OTA-" in msg_text:
+                    db.add(SystemLog(
+                        source="SYSTEM",
+                        log_type=level if level in ("INFO", "WARN", "ERROR", "ACTION") else "INFO",
+                        message=f"[{gateway_id}] {msg_text}"
+                    ))
+                    db.commit()
         finally:
             db.close()
     except Exception as e:
@@ -549,6 +556,7 @@ app.include_router(rooms.router)
 app.include_router(devices.router)
 app.include_router(gateways.router)
 app.include_router(automation.router)
+app.include_router(firmware.router)
 
 
 @app.get("/logs", tags=["Logs"])
