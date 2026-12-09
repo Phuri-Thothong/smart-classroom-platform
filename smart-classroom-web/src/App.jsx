@@ -15,6 +15,7 @@ import ScheduleManager from './components/ScheduleManager';
 import AddClassModal from './components/AddClassModal';
 import RuleManager from './components/RuleManager';
 import DashboardTab from './components/DashboardTab';
+import OtaUpdateModal from './components/OtaUpdateModal';
 
 export default function App() {
   const { showToast } = useToast();
@@ -30,7 +31,7 @@ export default function App() {
   const [deviceStatus, setDeviceStatus] = useState({});
   const [gatewayStatus, setGatewayStatus] = useState({});
   const [globalConfirm, setGlobalConfirm] = useState({
-    isOpen: false, title: '', message: '', onConfirm: null
+    isOpen: false, title: '', message: '', type: 'danger', confirmText: '', onConfirm: null
   });
 
   const [isAddRoomOpen, setIsAddRoomOpen] = useState(false);
@@ -39,6 +40,8 @@ export default function App() {
   const [setupDevice, setSetupDevice] = useState(null);
   const [isAddClassOpen, setIsAddClassOpen] = useState(false);
   const [scheduleRefreshCount, setScheduleRefreshCount] = useState(0);
+  const [otaTarget, setOtaTarget] = useState(null);
+  const [isOtaSubmitting, setIsOtaSubmitting] = useState(false);
 
   const effectiveTab = activeTab === 'users' && !isAdmin ? 'dashboard' : activeTab;
 
@@ -116,6 +119,8 @@ export default function App() {
   const handleDeleteRoom = (roomId) => {
     setGlobalConfirm({
       isOpen: true,
+      type: 'danger',
+      confirmText: t('common.yesDelete'),
       title: t('modals.confirm.deleteRoomTitle'),
       message: t('modals.confirm.deleteRoomMsg', { roomId }),
       onConfirm: async () => {
@@ -172,6 +177,8 @@ export default function App() {
   const deleteDevice = (deviceId) => {
     setGlobalConfirm({
       isOpen: true,
+      type: 'danger',
+      confirmText: t('common.yesDelete'),
       title: t('modals.confirm.deleteNodeTitle'),
       message: t('modals.confirm.deleteNodeMsg', { deviceId }),
       onConfirm: async () => {
@@ -186,6 +193,77 @@ export default function App() {
           setGlobalConfirm({ isOpen: false });
         }
       }
+    });
+  };
+
+  const handleRequestOta = (otaPayload) => {
+    const isGateway = otaPayload.targetType === 'gateway';
+    const verDisplay = otaPayload.version || 'latest';
+
+    setGlobalConfirm({
+      isOpen: true,
+      type: 'warning',
+      confirmText: t('modals.confirm.yesStartOta'),
+      title: isGateway ? t('modals.confirm.otaGatewayTitle') : t('modals.confirm.otaNodeTitle'),
+      message: isGateway
+        ? t('modals.confirm.otaGatewayMsg', {
+            gatewayId: otaPayload.gatewayId,
+            version: verDisplay,
+            url: otaPayload.url,
+          })
+        : t('modals.confirm.otaNodeMsg', {
+            deviceId: otaPayload.deviceId,
+            gatewayId: otaPayload.gatewayId,
+            mode: (otaPayload.mode || 'auto').toUpperCase(),
+            version: verDisplay,
+          }),
+      onConfirm: async () => {
+        setGlobalConfirm({ isOpen: false });
+        setIsOtaSubmitting(true);
+        try {
+          const endpoint = isGateway
+            ? `/gateways/${encodeURIComponent(otaPayload.gatewayId)}/ota`
+            : `/devices/${encodeURIComponent(otaPayload.deviceId)}/ota`;
+          const body = isGateway
+            ? {
+                url: otaPayload.url,
+                version: otaPayload.version,
+                md5: otaPayload.md5,
+                force: Boolean(otaPayload.force),
+              }
+            : {
+                url: otaPayload.url,
+                version: otaPayload.version,
+                md5: otaPayload.md5,
+                mode: otaPayload.mode || 'auto',
+                gateway_id: otaPayload.gatewayId,
+              };
+
+          const res = await authFetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || `HTTP ${res.status}`);
+          }
+
+          setOtaTarget(null);
+          fetchDevices();
+          fetchGateways();
+          showToast(
+            isGateway
+              ? t('toast.otaGatewayQueued', { gatewayId: otaPayload.gatewayId })
+              : t('toast.otaNodeQueued', { deviceId: otaPayload.deviceId, mode: (otaPayload.mode || 'auto').toUpperCase() }),
+            'success'
+          );
+        } catch (error) {
+          showToast(t('toast.otaError', { error: error.message }), 'error');
+        } finally {
+          setIsOtaSubmitting(false);
+        }
+      },
     });
   };
 
@@ -273,6 +351,7 @@ export default function App() {
               onOpenAddRoom={() => setIsAddRoomOpen(true)}
               onOpenManageRooms={() => setIsManageRoomsOpen(true)}
               onOpenDeviceSetup={(device) => { setSetupDevice(device); setIsDeviceSetupOpen(true); }}
+              onOpenOta={(target) => setOtaTarget(target)}
             />
           ) : effectiveTab === 'automation' ? (
             <div className="max-w-7xl mx-auto space-y-6">
@@ -311,6 +390,15 @@ export default function App() {
             onSave={handleSaveClass}
             roomsList={roomsList}
           />
+          <OtaUpdateModal
+            key={otaTarget ? `ota-${otaTarget.type}-${otaTarget.device?.node_id || otaTarget.gatewayId || 'gw'}` : 'ota-closed'}
+            isOpen={Boolean(otaTarget)}
+            onClose={() => setOtaTarget(null)}
+            target={otaTarget}
+            gatewayStatus={gatewayStatus}
+            onSubmit={handleRequestOta}
+            isSubmitting={isOtaSubmitting}
+          />
         </>
       )}
 
@@ -318,6 +406,8 @@ export default function App() {
         isOpen={globalConfirm.isOpen}
         title={globalConfirm.title}
         message={globalConfirm.message}
+        type={globalConfirm.type || 'danger'}
+        confirmText={globalConfirm.confirmText || t('common.confirm')}
         onConfirm={globalConfirm.onConfirm}
         onCancel={() => setGlobalConfirm({ isOpen: false })}
       />

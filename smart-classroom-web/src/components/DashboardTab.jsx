@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { ServerCrash, Lightbulb, Wind, CheckCircle, Activity, Filter, Plus, UserCheck, Trash2, AlertTriangle, Settings, Edit3, Thermometer, Power, Terminal, ChevronDown, X, RotateCcw, ShieldAlert, Download, Clock, Cpu, Users, Sun } from 'lucide-react';
+import { ServerCrash, Lightbulb, Wind, CheckCircle, Activity, Filter, Plus, UserCheck, Trash2, AlertTriangle, Settings, Edit3, Thermometer, Power, Terminal, ChevronDown, X, RotateCcw, ShieldAlert, Download, Clock, Cpu, Users, Sun, Upload } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ConfirmModal from './ConfirmModal';
 import BlocklistModal from './BlocklistModal';
@@ -71,7 +71,7 @@ function parseCapabilities(rawCaps) {
 
 export default function DashboardTab({
   devices, roomsList, gatewayStatus,
-  onToggleDevice, onDeleteDevice, onOpenAddRoom, onOpenManageRooms, onOpenDeviceSetup
+  onToggleDevice, onDeleteDevice, onOpenAddRoom, onOpenManageRooms, onOpenDeviceSetup, onOpenOta
 }) {
   const [telemetryData, setTelemetryData] = useState([]);
   const [systemLogs, setSystemLogs] = useState([]);
@@ -690,6 +690,14 @@ export default function DashboardTab({
               </select>
               {isAdmin && (
                 <div className="flex items-center gap-1 border-l pl-2 border-slate-200 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenOta?.({ type: 'gateway' })}
+                    className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+                    title={t('dashboard.gatewayOta')}
+                  >
+                    <Upload size={18} />
+                  </button>
                   <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
                     <ShieldAlert size={18} />
                   </button>
@@ -721,6 +729,8 @@ export default function DashboardTab({
                 filteredDevices.map(device => {
                   const isPending = device.status === 'pending';
                   const isOffline = device.status === 'offline';
+                  const isVirtualNode = Boolean(device.gateway_id && device.node_id?.startsWith(`${device.gateway_id}-`));
+                  const isGwOnline = gatewayStatus[device.gateway_id] === 'online';
 
                   const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
                   const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -746,6 +756,12 @@ export default function DashboardTab({
                                 <span className="font-medium text-slate-500">{device.room_id}</span>
                               ) : (
                                 <span className="italic text-amber-600">{t('dashboard.unassigned')}</span>
+                              )}
+                              {device.firmware_version && (
+                                <>
+                                  <span>•</span>
+                                  <span className="font-mono text-indigo-500">v{device.firmware_version}</span>
+                                </>
                               )}
                             </div>
                           </div>
@@ -778,6 +794,17 @@ export default function DashboardTab({
                         {isAdmin && (
                           isPending ? (
                             <div className="flex items-center gap-1.5">
+                              {!isVirtualNode && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenOta?.({ type: 'node', device })}
+                                  disabled={!isGwOnline}
+                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100'}`}
+                                  title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                >
+                                  <Upload size={14} />
+                                </button>
+                              )}
                               <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
                                 <X size={14} className="mr-1" /> {t('dashboard.reject')}
                               </button>
@@ -787,6 +814,17 @@ export default function DashboardTab({
                             </div>
                           ) : (
                             <div className="flex items-center gap-1">
+                              {!isVirtualNode && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenOta?.({ type: 'node', device })}
+                                  disabled={!isGwOnline}
+                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
+                                  title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                >
+                                  <Upload size={16} />
+                                </button>
+                              )}
                               <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
                               <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
                                 <RotateCcw size={16} />
@@ -820,6 +858,8 @@ export default function DashboardTab({
                     filteredDevices.map(device => {
                       const isPending = device.status === 'pending';
                       const isOffline = device.status === 'offline';
+                      const isVirtualNode = Boolean(device.gateway_id && device.node_id?.startsWith(`${device.gateway_id}-`));
+                      const isGwOnline = gatewayStatus[device.gateway_id] === 'online';
 
                       const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
                       const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -842,6 +882,9 @@ export default function DashboardTab({
                                     <><span className="shrink-0">•</span><span className="font-medium text-slate-500 truncate">{device.room_id}</span></>
                                   ) : (
                                     <><span className="shrink-0">•</span><span className="italic text-amber-600">{t('dashboard.unassigned')}</span></>
+                                  )}
+                                  {device.firmware_version && (
+                                    <><span className="shrink-0">•</span><span className="font-mono text-indigo-500 shrink-0">v{device.firmware_version}</span></>
                                   )}
                                 </div>
                               </div>
@@ -874,6 +917,17 @@ export default function DashboardTab({
                             <td className="p-3.5 text-right whitespace-nowrap">
                               {isPending ? (
                                 <div className="flex justify-end items-center gap-1.5">
+                                  {!isVirtualNode && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenOta?.({ type: 'node', device })}
+                                      disabled={!isGwOnline}
+                                      className={`p-1.5 rounded shadow-sm transition-colors border ${!isGwOnline ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border-indigo-100'}`}
+                                      title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                    >
+                                      <Upload size={14} />
+                                    </button>
+                                  )}
                                   <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title={t('dashboard.reject')}>
                                     <X size={14} className="mr-1" /> {t('dashboard.reject')}
                                   </button>
@@ -883,6 +937,17 @@ export default function DashboardTab({
                                 </div>
                               ) : (
                                 <div className="flex justify-end space-x-1">
+                                  {!isVirtualNode && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenOta?.({ type: 'node', device })}
+                                      disabled={!isGwOnline}
+                                      className={`p-1.5 rounded-md transition-colors ${!isGwOnline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
+                                      title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                    >
+                                      <Upload size={16} />
+                                    </button>
+                                  )}
                                   <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
                                   <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
                                     <RotateCcw size={16} />
