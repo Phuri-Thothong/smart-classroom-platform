@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
-import { LayoutDashboard, Clock, Users, Zap, LogOut, Shield, Eye, X } from 'lucide-react';
+import { LayoutDashboard, Clock, Users, Package, Zap, LogOut, Shield, Eye, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
 export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClose }) {
   const { user, isAdmin, logout } = useAuth();
   const { t } = useLanguage();
-  const navTabs = isAdmin ? ['dashboard', 'automation', 'users'] : ['dashboard', 'automation'];
+  const navTabs = isAdmin
+    ? ['dashboard', 'automation', 'firmware', 'users']
+    : ['dashboard', 'automation'];
 
   // ปิด Drawer เมื่อกดปุ่ม Esc
   useEffect(() => {
@@ -21,6 +23,13 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
   const handleSelectTab = (tab) => {
     setActiveTab(tab);
     onClose?.();
+  };
+
+  const renderTabIcon = (tab) => {
+    if (tab === 'dashboard') return <LayoutDashboard className="mr-3 shrink-0" size={20} />;
+    if (tab === 'automation') return <Clock className="mr-3 shrink-0" size={20} />;
+    if (tab === 'firmware') return <Package className="mr-3 shrink-0" size={20} />;
+    return <Users className="mr-3 shrink-0" size={20} />;
   };
 
   return (
@@ -55,7 +64,7 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
         </div>
 
         <nav className="flex-1 overflow-y-auto py-4 sm:py-6 px-3 space-y-2">
-          {navTabs.map(tab => (
+          {navTabs.map((tab) => (
             <button
               key={tab}
               type="button"
@@ -66,13 +75,7 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
                   : 'text-slate-400 hover:bg-slate-700 hover:text-white'
               }`}
             >
-              {tab === 'dashboard' ? (
-                <LayoutDashboard className="mr-3 shrink-0" size={20} />
-              ) : tab === 'automation' ? (
-                <Clock className="mr-3 shrink-0" size={20} />
-              ) : (
-                <Users className="mr-3 shrink-0" size={20} />
-              )}
+              {renderTabIcon(tab)}
               <span className="font-medium">{t(`nav.${tab}`)}</span>
             </button>
           ))}

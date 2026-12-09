@@ -1,8 +1,18 @@
 import { useState, useEffect, useMemo } from 'react';
-import { X, Upload, Server, Cpu, AlertTriangle, Radio, Wifi, RefreshCw } from 'lucide-react';
+import {
+  X, Upload, Server, Cpu, AlertTriangle, Radio, Wifi, RefreshCw,
+  HelpCircle, Package, Link2, ExternalLink
+} from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { authFetch } from '../utils/api';
 
 const MD5_REGEX = /^[0-9a-fA-F]{32}$/;
+
+function formatSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / 1024).toFixed(0)} KB`;
+}
 
 export default function OtaUpdateModal({
   isOpen,
@@ -10,6 +20,7 @@ export default function OtaUpdateModal({
   target,
   gatewayStatus = {},
   onSubmit,
+  onOpenFirmwareTab,
   isSubmitting = false,
 }) {
   const { t } = useLanguage();
@@ -39,12 +50,49 @@ export default function OtaUpdateModal({
   }, [isGatewayMode, target, device, gatewayOptions]);
 
   const [selectedGateway, setSelectedGateway] = useState(initialGateway);
+  const [sourceMode, setSourceMode] = useState('registry'); // 'registry' | 'url'
+  const [releases, setReleases] = useState([]);
+  const [isLoadingReleases, setIsLoadingReleases] = useState(true);
+  const [selectedReleaseId, setSelectedReleaseId] = useState('');
   const [url, setUrl] = useState('');
   const [version, setVersion] = useState('');
   const [md5, setMd5] = useState('');
   const [mode, setMode] = useState('auto');
   const [force, setForce] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || !target) return;
+    let cancelled = false;
+
+    const params = new URLSearchParams();
+    params.set('target_type', isGatewayMode ? 'gateway' : 'node');
+    if (!isGatewayMode && device?.device_type) {
+      params.set('device_type', device.device_type);
+    }
+
+    (async () => {
+      try {
+        const res = await authFetch(`/firmware?${params.toString()}`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setReleases(data);
+            if (data.length > 0) {
+              setSelectedReleaseId(String(data[0].id));
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Load firmware releases error:', err.message);
+      } finally {
+        if (!cancelled) setIsLoadingReleases(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [isOpen, target, isGatewayMode, device?.device_type]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -55,6 +103,11 @@ export default function OtaUpdateModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isSubmitting, onClose]);
 
+  const selectedRelease = useMemo(
+    () => releases.find((r) => String(r.id) === String(selectedReleaseId)) || null,
+    [releases, selectedReleaseId]
+  );
+
   if (!isOpen || !target) return null;
 
   const activeGatewayStatus = selectedGateway ? (gatewayStatus[selectedGateway] || 'offline') : 'offline';
@@ -64,10 +117,6 @@ export default function OtaUpdateModal({
     e.preventDefault();
     setErrorMsg('');
 
-    const trimmedUrl = url.trim();
-    const trimmedVersion = version.trim();
-    const trimmedMd5 = md5.trim().toLowerCase();
-
     if (!selectedGateway) {
       setErrorMsg(t('modals.ota.errNoGateway'));
       return;
@@ -76,6 +125,32 @@ export default function OtaUpdateModal({
       setErrorMsg(t('modals.ota.errGatewayOffline', { gatewayId: selectedGateway }));
       return;
     }
+
+    if (sourceMode === 'registry') {
+      if (!selectedRelease) {
+        setErrorMsg(t('modals.ota.errNoRelease'));
+        return;
+      }
+      onSubmit({
+        source: 'registry',
+        firmwareId: selectedRelease.id,
+        targetType: isGatewayMode ? 'gateway' : 'node',
+        gatewayId: selectedGateway,
+        deviceId: device?.node_id || null,
+        deviceName: device?.device_name || device?.node_id || null,
+        version: selectedRelease.version,
+        filename: selectedRelease.filename,
+        md5: selectedRelease.md5,
+        mode: isGatewayMode ? undefined : mode,
+        force: isGatewayMode ? force : undefined,
+      });
+      return;
+    }
+
+    const trimmedUrl = url.trim();
+    const trimmedVersion = version.trim();
+    const trimmedMd5 = md5.trim().toLowerCase();
+
     if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) {
       setErrorMsg(t('modals.ota.errInvalidUrl'));
       return;
@@ -86,6 +161,8 @@ export default function OtaUpdateModal({
     }
 
     onSubmit({
+      source: 'url',
+      firmwareId: null,
       targetType: isGatewayMode ? 'gateway' : 'node',
       gatewayId: selectedGateway,
       deviceId: device?.node_id || null,
@@ -119,6 +196,12 @@ export default function OtaUpdateModal({
     },
   ];
 
+  const isSubmitDisabled =
+    isSubmitting ||
+    !isGatewayOnline ||
+    gatewayOptions.length === 0 ||
+    (sourceMode === 'registry' && !selectedRelease);
+
   return (
     <div
       className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-40 p-3 sm:p-4"
@@ -143,19 +226,51 @@ export default function OtaUpdateModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            aria-label={t('common.close')}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors disabled:opacity-50"
-          >
-            <X size={18} />
-          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowHelp((prev) => !prev)}
+              title={t('modals.ota.helpBtn')}
+              aria-label={t('modals.ota.helpBtn')}
+              className={`p-1.5 rounded-lg transition-colors ${
+                showHelp
+                  ? 'bg-blue-100 text-blue-700'
+                  : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-600'
+              }`}
+            >
+              <HelpCircle size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              aria-label={t('common.close')}
+              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors disabled:opacity-50"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <form id="ota-update-form" onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-4">
+          {/* Quick Guide Panel */}
+          {showHelp && (
+            <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-slate-700 space-y-1.5">
+              <p className="font-bold text-blue-800 flex items-center gap-1.5">
+                <HelpCircle size={14} className="shrink-0" />
+                {t('modals.ota.guideTitle')}
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-slate-600 leading-relaxed">
+                <li>{t('modals.ota.guidePoint1')}</li>
+                <li>{t('modals.ota.guidePoint2')}</li>
+                <li>{t('modals.ota.guidePoint3')}</li>
+                <li>{t('modals.ota.guidePoint4')}</li>
+              </ul>
+            </div>
+          )}
+
           {/* Target Node Banner */}
           {!isGatewayMode && device && (
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
@@ -210,54 +325,163 @@ export default function OtaUpdateModal({
             )}
           </div>
 
-          {/* Firmware Binary URL */}
+          {/* Firmware Source Switcher */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              {t('modals.ota.firmwareUrl')} <span className="text-red-500">*</span>
+              {t('modals.ota.sourceLabel')}
             </label>
-            <input
-              type="url"
-              required
-              value={url}
-              onChange={(e) => { setUrl(e.target.value); setErrorMsg(''); }}
-              placeholder={isGatewayMode ? t('modals.ota.gatewayUrlPlaceholder') : t('modals.ota.nodeUrlPlaceholder')}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
-            />
-            <p className="mt-1 text-[11px] text-slate-400 leading-relaxed">
-              {t('modals.ota.firmwareUrlHint')}
-            </p>
-          </div>
-
-          {/* Version & Optional MD5 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t('modals.ota.targetVersion')}
-              </label>
-              <input
-                type="text"
-                maxLength={32}
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                placeholder={isGatewayMode ? 'e.g. 1.3.1-S3' : 'e.g. 2.1.4'}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t('modals.ota.md5Label')}
-              </label>
-              <input
-                type="text"
-                maxLength={32}
-                value={md5}
-                onChange={(e) => { setMd5(e.target.value); setErrorMsg(''); }}
-                placeholder={t('modals.ota.md5Placeholder')}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
-              />
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => { setSourceMode('registry'); setErrorMsg(''); }}
+                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                  sourceMode === 'registry'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                <Package size={14} />
+                <span>{t('modals.ota.sourceRegistry')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSourceMode('url'); setErrorMsg(''); }}
+                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                  sourceMode === 'url'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                <Link2 size={14} />
+                <span>{t('modals.ota.sourceCustomUrl')}</span>
+              </button>
             </div>
           </div>
+
+          {/* Source 1: Firmware Registry */}
+          {sourceMode === 'registry' ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  {t('modals.ota.selectRelease')} <span className="text-red-500">*</span>
+                </label>
+                {onOpenFirmwareTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenFirmwareTab}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
+                  >
+                    <span>{t('modals.ota.goToRegistry')}</span>
+                    <ExternalLink size={11} />
+                  </button>
+                )}
+              </div>
+
+              {isLoadingReleases ? (
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-center text-xs text-slate-400">
+                  {t('modals.ota.loadingReleases')}
+                </div>
+              ) : releases.length === 0 ? (
+                <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
+                  <p className="text-xs font-semibold text-slate-600">{t('modals.ota.noReleasesTitle')}</p>
+                  <p className="text-[11px] text-slate-400">{t('modals.ota.noReleasesDesc')}</p>
+                  {onOpenFirmwareTab && (
+                    <button
+                      type="button"
+                      onClick={onOpenFirmwareTab}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                    >
+                      <Package size={13} />
+                      <span>{t('modals.ota.goToRegistry')}</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <select
+                    value={selectedReleaseId}
+                    onChange={(e) => { setSelectedReleaseId(e.target.value); setErrorMsg(''); }}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
+                  >
+                    {releases.map((rel) => (
+                      <option key={rel.id} value={String(rel.id)}>
+                        v{rel.version} — {rel.filename} ({formatSize(rel.file_size)})
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedRelease && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-slate-500">
+                        <span className="font-mono truncate">{selectedRelease.filename}</span>
+                        <span className="font-mono font-semibold text-slate-700 shrink-0">
+                          {formatSize(selectedRelease.file_size)}
+                        </span>
+                      </div>
+                      <p className="font-mono text-[11px] text-slate-400 truncate">
+                        MD5: {selectedRelease.md5}
+                      </p>
+                      {selectedRelease.release_notes && (
+                        <p className="text-slate-600 pt-1 border-t border-slate-200/70">
+                          {selectedRelease.release_notes}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            /* Source 2: Custom URL (Advanced) */
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {t('modals.ota.firmwareUrl')} <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="url"
+                  required
+                  value={url}
+                  onChange={(e) => { setUrl(e.target.value); setErrorMsg(''); }}
+                  placeholder={isGatewayMode ? t('modals.ota.gatewayUrlPlaceholder') : t('modals.ota.nodeUrlPlaceholder')}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
+                />
+                <p className="mt-1 text-[11px] text-slate-400 leading-relaxed">
+                  {t('modals.ota.firmwareUrlHint')}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {t('modals.ota.targetVersion')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={version}
+                    onChange={(e) => setVersion(e.target.value)}
+                    placeholder={isGatewayMode ? 'e.g. 1.3.1-S3' : 'e.g. 2.1.4'}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {t('modals.ota.md5Label')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={md5}
+                    onChange={(e) => { setMd5(e.target.value); setErrorMsg(''); }}
+                    placeholder={t('modals.ota.md5Placeholder')}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Mode Selector (Node OTA Only) */}
           {!isGatewayMode && (
@@ -335,7 +559,7 @@ export default function OtaUpdateModal({
           <button
             type="submit"
             form="ota-update-form"
-            disabled={isSubmitting || !isGatewayOnline || gatewayOptions.length === 0}
+            disabled={isSubmitDisabled}
             className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
               isGatewayMode ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-600 hover:bg-blue-700'
             }`}

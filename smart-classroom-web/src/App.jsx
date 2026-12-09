@@ -16,6 +16,7 @@ import AddClassModal from './components/AddClassModal';
 import RuleManager from './components/RuleManager';
 import DashboardTab from './components/DashboardTab';
 import OtaUpdateModal from './components/OtaUpdateModal';
+import FirmwareTab from './components/FirmwareTab';
 
 export default function App() {
   const { showToast } = useToast();
@@ -43,7 +44,7 @@ export default function App() {
   const [otaTarget, setOtaTarget] = useState(null);
   const [isOtaSubmitting, setIsOtaSubmitting] = useState(false);
 
-  const effectiveTab = activeTab === 'users' && !isAdmin ? 'dashboard' : activeTab;
+  const effectiveTab = (activeTab === 'users' || activeTab === 'firmware') && !isAdmin ? 'dashboard' : activeTab;
 
   // ==========================================
   // Core Data Fetching
@@ -198,25 +199,42 @@ export default function App() {
 
   const handleRequestOta = (otaPayload) => {
     const isGateway = otaPayload.targetType === 'gateway';
+    const isRegistry = otaPayload.source === 'registry';
     const verDisplay = otaPayload.version || 'latest';
 
-    setGlobalConfirm({
-      isOpen: true,
-      type: 'warning',
-      confirmText: t('modals.confirm.yesStartOta'),
-      title: isGateway ? t('modals.confirm.otaGatewayTitle') : t('modals.confirm.otaNodeTitle'),
-      message: isGateway
-        ? t('modals.confirm.otaGatewayMsg', {
+    const confirmMessage = isGateway
+      ? isRegistry
+        ? t('modals.confirm.otaGatewayRegistryMsg', {
+            gatewayId: otaPayload.gatewayId,
+            version: verDisplay,
+            filename: otaPayload.filename,
+          })
+        : t('modals.confirm.otaGatewayMsg', {
             gatewayId: otaPayload.gatewayId,
             version: verDisplay,
             url: otaPayload.url,
+          })
+      : isRegistry
+        ? t('modals.confirm.otaNodeRegistryMsg', {
+            deviceId: otaPayload.deviceId,
+            gatewayId: otaPayload.gatewayId,
+            mode: (otaPayload.mode || 'auto').toUpperCase(),
+            version: verDisplay,
+            filename: otaPayload.filename,
           })
         : t('modals.confirm.otaNodeMsg', {
             deviceId: otaPayload.deviceId,
             gatewayId: otaPayload.gatewayId,
             mode: (otaPayload.mode || 'auto').toUpperCase(),
             version: verDisplay,
-          }),
+          });
+
+    setGlobalConfirm({
+      isOpen: true,
+      type: 'warning',
+      confirmText: t('modals.confirm.yesStartOta'),
+      title: isGateway ? t('modals.confirm.otaGatewayTitle') : t('modals.confirm.otaNodeTitle'),
+      message: confirmMessage,
       onConfirm: async () => {
         setGlobalConfirm({ isOpen: false });
         setIsOtaSubmitting(true);
@@ -225,19 +243,27 @@ export default function App() {
             ? `/gateways/${encodeURIComponent(otaPayload.gatewayId)}/ota`
             : `/devices/${encodeURIComponent(otaPayload.deviceId)}/ota`;
           const body = isGateway
-            ? {
-                url: otaPayload.url,
-                version: otaPayload.version,
-                md5: otaPayload.md5,
-                force: Boolean(otaPayload.force),
-              }
-            : {
-                url: otaPayload.url,
-                version: otaPayload.version,
-                md5: otaPayload.md5,
-                mode: otaPayload.mode || 'auto',
-                gateway_id: otaPayload.gatewayId,
-              };
+            ? isRegistry
+              ? { firmware_id: otaPayload.firmwareId, force: Boolean(otaPayload.force) }
+              : {
+                  url: otaPayload.url,
+                  version: otaPayload.version,
+                  md5: otaPayload.md5,
+                  force: Boolean(otaPayload.force),
+                }
+            : isRegistry
+              ? {
+                  firmware_id: otaPayload.firmwareId,
+                  mode: otaPayload.mode || 'auto',
+                  gateway_id: otaPayload.gatewayId,
+                }
+              : {
+                  url: otaPayload.url,
+                  version: otaPayload.version,
+                  md5: otaPayload.md5,
+                  mode: otaPayload.mode || 'auto',
+                  gateway_id: otaPayload.gatewayId,
+                };
 
           const res = await authFetch(endpoint, {
             method: 'POST',
@@ -366,6 +392,8 @@ export default function App() {
                 <RuleManager devices={devices} />
               </div>
             </div>
+          ) : effectiveTab === 'firmware' ? (
+            <FirmwareTab />
           ) : (
             <UsersTab />
           )}
@@ -397,6 +425,10 @@ export default function App() {
             target={otaTarget}
             gatewayStatus={gatewayStatus}
             onSubmit={handleRequestOta}
+            onOpenFirmwareTab={() => {
+              setOtaTarget(null);
+              setActiveTab('firmware');
+            }}
             isSubmitting={isOtaSubmitting}
           />
         </>

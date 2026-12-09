@@ -207,7 +207,7 @@ void setup() {
   node.begin(
     "hw-mul-",
     "multi_sensor",
-    "2.1.3",
+    "2.1.4",
     DEFAULT_RADAR_PIN,
     DEFAULT_DHT_PIN,
     DEFAULT_SDA_PIN,
