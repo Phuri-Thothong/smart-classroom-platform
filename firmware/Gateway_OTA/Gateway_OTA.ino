@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.3.0-S3"
+#define GW_FIRMWARE_VERSION "1.3.1-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -469,6 +469,36 @@ void sendBuiltInTelemetry(String dev_id, int status) {
   mqtt.publish((PREFIX + "/nodes/" + dev_id + "/telemetry").c_str(), mqttPayload.c_str());
 }
 
+void publishOtaProgress(const String& targetType, const String& targetId,
+                        const String& stage, int progress,
+                        const String& mode = "", const String& version = "",
+                        const String& message = "", const String& status = "in_progress") {
+  if (!mqtt.connected()) return;
+
+  int safePct = progress;
+  if (safePct < 0) safePct = 0;
+  if (safePct > 100) safePct = 100;
+
+  StaticJsonDocument<384> doc;
+  doc["target_type"] = targetType;
+  doc["target_id"] = targetId;
+  doc["gateway_id"] = gateway_id;
+  doc["stage"] = stage;
+  doc["progress"] = safePct;
+  doc["status"] = status;
+  if (mode.length() > 0) doc["mode"] = mode;
+  if (version.length() > 0) doc["version"] = version;
+  if (message.length() > 0) doc["message"] = message;
+
+  String out;
+  serializeJson(doc, out);
+  String topic = (targetType == "gateway")
+                   ? (PREFIX + "/gateways/" + targetId + "/ota/progress")
+                   : (PREFIX + "/nodes/" + targetId + "/ota/progress");
+  mqtt.publish(topic.c_str(), out.c_str());
+  mqtt.loop();
+}
+
 // ==========================================
 // PHASE 2: GATEWAY SELF-OTA ENGINE (HTTP / HTTPS)
 // ==========================================
@@ -487,12 +517,14 @@ void performGatewaySelfOta() {
 
   if (url.length() == 0 || (!url.startsWith("http://") && !url.startsWith("https://"))) {
     systemLog("ERROR", "[OTA-GW] Invalid firmware URL: " + url);
+    publishOtaProgress("gateway", gateway_id, "failed", 0, "http", targetVer, "Invalid firmware URL", "error");
     otaInProgress = false;
     return;
   }
 
   if (!forceUpdate && targetVer.length() > 0 && targetVer == String(GW_FIRMWARE_VERSION)) {
     systemLog("INFO", "[OTA-GW] Gateway already running version " + targetVer + " (skipped)");
+    publishOtaProgress("gateway", gateway_id, "completed", 100, "http", targetVer, "Already on target version", "success");
     otaInProgress = false;
     return;
   }
@@ -500,6 +532,7 @@ void performGatewaySelfOta() {
   const esp_partition_t* nextOta = esp_ota_get_next_update_partition(NULL);
   if (!nextOta) {
     systemLog("ERROR", "[OTA-GW] No OTA partition available! Check Partition Scheme.");
+    publishOtaProgress("gateway", gateway_id, "failed", 0, "http", targetVer, "No OTA partition available", "error");
     otaInProgress = false;
     return;
   }
@@ -507,8 +540,8 @@ void performGatewaySelfOta() {
   systemLog("INFO", "[OTA-GW] Starting Self-OTA -> Target: " +
                     (targetVer.length() > 0 ? targetVer : String("unspecified")) +
                     " | Slot: " + String(nextOta->label) + " | URL: " + url);
-  mqtt.loop();
-  delay(150);
+  publishOtaProgress("gateway", gateway_id, "downloading", 5, "http", targetVer, "Connecting to server");
+  delay(100);
 
   bool isHttps = url.startsWith("https://");
   WiFiClient plainClient;
@@ -529,6 +562,7 @@ void performGatewaySelfOta() {
 
   if (!began) {
     systemLog("ERROR", "[OTA-GW] HTTP client failed to initialize URL");
+    publishOtaProgress("gateway", gateway_id, "failed", 5, "http", targetVer, "HTTP client init failed", "error");
     otaInProgress = false;
     return;
   }
@@ -538,8 +572,10 @@ void performGatewaySelfOta() {
   esp_task_wdt_reset();
 
   if (httpCode != HTTP_CODE_OK) {
+    String errStr = "HTTP " + String(httpCode);
     systemLog("ERROR", "[OTA-GW] Download failed, HTTP code: " + String(httpCode) +
                        " (" + http.errorToString(httpCode) + ")");
+    publishOtaProgress("gateway", gateway_id, "failed", 5, "http", targetVer, errStr, "error");
     http.end();
     otaInProgress = false;
     return;
@@ -549,6 +585,7 @@ void performGatewaySelfOta() {
   if (contentLength <= 0 || (size_t)contentLength > nextOta->size) {
     systemLog("ERROR", "[OTA-GW] Invalid Content-Length (" + String(contentLength) +
                        "B / slot " + String(nextOta->size) + "B)");
+    publishOtaProgress("gateway", gateway_id, "failed", 5, "http", targetVer, "Invalid firmware size", "error");
     http.end();
     otaInProgress = false;
     return;
@@ -556,6 +593,7 @@ void performGatewaySelfOta() {
 
   if (!Update.begin((size_t)contentLength, U_FLASH)) {
     systemLog("ERROR", "[OTA-GW] Update.begin() failed: " + String(Update.errorString()));
+    publishOtaProgress("gateway", gateway_id, "failed", 5, "http", targetVer, "Flash begin failed", "error");
     http.end();
     otaInProgress = false;
     return;
@@ -570,6 +608,7 @@ void performGatewaySelfOta() {
   WiFiClient* stream = http.getStreamPtr();
   size_t writtenTotal = 0;
   int lastLoggedPct = -1;
+  int lastReportedOverall = 5;
   unsigned long lastDataTime = millis();
   String otaError = "";
 
@@ -589,10 +628,14 @@ void performGatewaySelfOta() {
         lastDataTime = millis();
 
         int pct = (int)((writtenTotal * 100ULL) / (size_t)contentLength);
+        int overallPct = 5 + ((pct * 85) / 100);
+        if (overallPct >= lastReportedOverall + 10 || pct == 100) {
+          lastReportedOverall = overallPct;
+          publishOtaProgress("gateway", gateway_id, "downloading", overallPct, "http", targetVer);
+        }
         if (pct >= lastLoggedPct + 25 || pct == 100) {
           lastLoggedPct = (pct / 25) * 25;
           Serial.printf("[OTA-GW] Progress: %d%% (%u / %d bytes)\n", pct, (unsigned int)writtenTotal, contentLength);
-          if (mqtt.connected()) mqtt.loop();
         }
       }
     } else {
@@ -614,6 +657,7 @@ void performGatewaySelfOta() {
   if (otaError.length() > 0) {
     Update.abort();
     systemLog("ERROR", "[OTA-GW] Aborted: " + otaError);
+    publishOtaProgress("gateway", gateway_id, "failed", lastReportedOverall, "http", targetVer, otaError, "error");
     otaInProgress = false;
     return;
   }
@@ -621,11 +665,13 @@ void performGatewaySelfOta() {
   if (Update.end(true) && Update.isFinished()) {
     systemLog("INFO", "[OTA-GW] Update SUCCESS (" + String(writtenTotal) + "B flashed to " +
                       String(nextOta->label) + ")! Rebooting Gateway...");
-    mqtt.loop();
+    publishOtaProgress("gateway", gateway_id, "rebooting", 95, "http", targetVer, "Rebooting Gateway");
     delay(600);
     ESP.restart();
   } else {
-    systemLog("ERROR", "[OTA-GW] Update.end() failed: " + String(Update.errorString()));
+    String endErr = "MD5 or finalize failed: " + String(Update.errorString());
+    systemLog("ERROR", "[OTA-GW] " + endErr);
+    publishOtaProgress("gateway", gateway_id, "failed", 92, "http", targetVer, endErr, "error");
   }
 
   otaInProgress = false;
@@ -652,7 +698,8 @@ String otaStatusToStr(uint8_t st) {
 }
 
 // 1. ดาวน์โหลดไฟล์ .bin ของ Node มาเก็บใน PSRAM 8MB พร้อมคำนวณ/ตรวจ MD5
-uint8_t* downloadFirmwareToPsram(const String& url, const String& expectedMd5,
+uint8_t* downloadFirmwareToPsram(const String& nodeId, const String& targetVer,
+                                 const String& url, const String& expectedMd5,
                                  size_t& outSize, String& outComputedMd5, String& outErr) {
   outSize = 0;
   outComputedMd5 = "";
@@ -730,8 +777,9 @@ uint8_t* downloadFirmwareToPsram(const String& url, const String& expectedMd5,
         int pct = (int)((readTotal * 100ULL) / (size_t)contentLength);
         if (pct >= lastPct + 25 || pct == 100) {
           lastPct = (pct / 25) * 25;
+          int overallPct = 5 + ((lastPct * 20) / 100);
+          publishOtaProgress("node", nodeId, "staging", overallPct, "", targetVer);
           Serial.printf("[OTA-PSRAM] Staging: %d%% (%u / %d bytes)\n", pct, (unsigned int)readTotal, contentLength);
-          if (mqtt.connected()) mqtt.loop();
         }
       }
     } else {
@@ -913,6 +961,8 @@ bool runNodeOtaModeA(const String& nodeId, const uint8_t targetMac[6],
     int pct = (int)(((uint32_t)chunkIdx * 100UL) / totalChunks);
     if (pct >= lastSerialPct + 10 || pct == 100) {
       lastSerialPct = (pct / 10) * 10;
+      int overallPct = 25 + ((lastSerialPct * 70) / 100);
+      publishOtaProgress("node", nodeId, "transferring", overallPct, "espnow", targetVer);
       Serial.printf("[OTA-A] %s Progress: %d%% (chunk %u/%u, retries=%u)\n",
                     nodeId.c_str(), pct, chunkIdx, totalChunks, (unsigned int)totalRetries);
     }
@@ -935,6 +985,7 @@ bool runNodeOtaModeA(const String& nodeId, const uint8_t targetMac[6],
         unsigned long elapsedSec = (millis() - startTime) / 1000UL;
         systemLog("INFO", "[OTA-A] SUCCESS for " + nodeId + " (" + String(fwSize) + "B in " +
                           String(elapsedSec) + "s, retries=" + String(totalRetries) + ")! Node rebooting...");
+        publishOtaProgress("node", nodeId, "completed", 100, "espnow", targetVer, "Completed", "success");
         return true;
       }
       systemLog("ERROR", "[OTA-A] Finalize failed on " + nodeId + ": " + otaStatusToStr(ack.status));
@@ -1000,6 +1051,8 @@ bool runNodeOtaModeB(const String& nodeId, const uint8_t targetMac[6],
         int pct = (int)((sent * 100ULL) / fwSize);
         if (pct >= lastPct + 25 || pct == 100) {
           lastPct = (pct / 25) * 25;
+          int overallPct = 30 + ((lastPct * 65) / 100);
+          publishOtaProgress("node", nodeId, "transferring", overallPct, "http", targetVer);
           Serial.printf("[OTA-B] Serving: %d%% (%u / %u bytes)\n", pct, (unsigned int)sent, (unsigned int)fwSize);
         }
       } else {
@@ -1056,6 +1109,8 @@ bool runNodeOtaModeB(const String& nodeId, const uint8_t targetMac[6],
     return false;
   }
 
+  publishOtaProgress("node", nodeId, "connecting_ap", 30, "http", targetVer);
+
   // รอ Node เชื่อม SoftAP และดึงไฟล์ .bin จนครบ (สูงสุด 45 วินาที)
   unsigned long waitStart = millis();
   bool nodeFailed = false;
@@ -1091,6 +1146,7 @@ bool runNodeOtaModeB(const String& nodeId, const uint8_t targetMac[6],
     unsigned long elapsedSec = (millis() - waitStart) / 1000UL;
     systemLog("INFO", "[OTA-B] SUCCESS for " + nodeId + " (" + String(fwSize) + "B served in " +
                       String(elapsedSec) + "s)! Node rebooting...");
+    publishOtaProgress("node", nodeId, "completed", 100, "http", targetVer, "Completed", "success");
     return true;
   }
 
@@ -1142,7 +1198,7 @@ void performNodeOta() {
   size_t fwSize = 0;
   String computedMd5 = "";
   String dlErr = "";
-  uint8_t* fwBuf = downloadFirmwareToPsram(url, expectedMd5, fwSize, computedMd5, dlErr);
+  uint8_t* fwBuf = downloadFirmwareToPsram(nodeId, targetVer, url, expectedMd5, fwSize, computedMd5, dlErr);
 
   if (!fwBuf) {
     systemLog("ERROR", "[OTA-Node] PSRAM staging failed for " + nodeId + ": " + dlErr);
@@ -1164,6 +1220,7 @@ void performNodeOta() {
     success = runNodeOtaModeA(nodeId, targetMac, fwBuf, fwSize, targetVer, computedMd5, sessionId);
     if (!success) {
       systemLog("WARN", "[OTA-Node] Mode A failed for " + nodeId + " -> Auto-Fallback to Mode B (SoftAP HTTP)!");
+      publishOtaProgress("node", nodeId, "fallback", 25, "http", targetVer, "Switching to SoftAP HTTP");
       delay(800);
       uint16_t fallbackSession = (uint16_t)(((sessionId + 2) & 0xFFFE) | 1);
       success = runNodeOtaModeB(nodeId, targetMac, fwBuf, fwSize, targetVer, computedMd5, fallbackSession);
@@ -1176,6 +1233,7 @@ void performNodeOta() {
 
   if (!success) {
     systemLog("ERROR", "[OTA-Node] Update FAILED for " + nodeId);
+    publishOtaProgress("node", nodeId, "failed", 0, mode, targetVer, "Node OTA transfer failed", "error");
   }
 
   otaInProgress = false;
@@ -1537,6 +1595,7 @@ void handleNetworkRecovery(unsigned long now) {
         Serial.println(" CONNECTED!");
         mqttDisconnectedAt = 0;
         confirmOtaImageIfPending();
+        publishOtaProgress("gateway", gateway_id, "completed", 100, "http", GW_FIRMWARE_VERSION, "Online", "success");
 
         mqtt.publish(statusTopic.c_str(), onlinePayload.c_str(), true);
         String bootSummary = "[MQTT] S3 Gateway online (FW:" + String(GW_FIRMWARE_VERSION) +

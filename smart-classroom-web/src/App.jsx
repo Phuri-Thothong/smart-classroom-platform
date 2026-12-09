@@ -31,6 +31,7 @@ export default function App() {
 
   const [deviceStatus, setDeviceStatus] = useState({});
   const [gatewayStatus, setGatewayStatus] = useState({});
+  const [otaJobs, setOtaJobs] = useState([]);
   const [globalConfirm, setGlobalConfirm] = useState({
     isOpen: false, title: '', message: '', type: 'danger', confirmText: '', onConfirm: null
   });
@@ -63,6 +64,17 @@ export default function App() {
       .catch(err => console.error("Gateway Fetch Error:", err.message));
   }, []);
 
+  const fetchOtaProgress = useCallback(() => {
+    authFetch('/gateways/ota/progress')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (data && Array.isArray(data.jobs)) {
+          setOtaJobs(data.jobs);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const fetchDevices = useCallback(() => {
     authFetch('/devices')
       .then(res => {
@@ -82,17 +94,30 @@ export default function App() {
       });
   }, []);
 
+  const hasActiveOta = otaJobs.some(j => j.status === 'in_progress');
+
   useEffect(() => {
     if (!user) return;
     fetchRooms();
     fetchDevices();
     fetchGateways();
+    fetchOtaProgress();
     const interval = setInterval(() => {
       fetchDevices();
       fetchGateways();
+      fetchOtaProgress();
     }, 5000);
     return () => clearInterval(interval);
-  }, [user, fetchDevices, fetchGateways, fetchRooms]);
+  }, [user, fetchDevices, fetchGateways, fetchRooms, fetchOtaProgress]);
+
+  useEffect(() => {
+    if (!user || !hasActiveOta) return;
+    const fastInterval = setInterval(() => {
+      fetchOtaProgress();
+      fetchDevices();
+    }, 2000);
+    return () => clearInterval(fastInterval);
+  }, [user, hasActiveOta, fetchOtaProgress, fetchDevices]);
 
   useEffect(() => {
     localStorage.setItem('smartclass_tab', effectiveTab);
@@ -275,9 +300,13 @@ export default function App() {
             throw new Error(data.detail || `HTTP ${res.status}`);
           }
 
+          if (data.job) {
+            setOtaJobs(prev => [data.job, ...prev.filter(j => j.job_key !== data.job.job_key)]);
+          }
           setOtaTarget(null);
           fetchDevices();
           fetchGateways();
+          fetchOtaProgress();
           showToast(
             isGateway
               ? t('toast.otaGatewayQueued', { gatewayId: otaPayload.gatewayId })
@@ -291,6 +320,17 @@ export default function App() {
         }
       },
     });
+  };
+
+  const handleDismissOtaJob = async (job) => {
+    setOtaJobs(prev => prev.filter(j => j.job_key !== job.job_key));
+    try {
+      await authFetch(`/gateways/ota/progress/${job.target_type}/${encodeURIComponent(job.target_id)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // ignore
+    }
   };
 
   const handleSaveClass = () => {
@@ -373,6 +413,8 @@ export default function App() {
           {effectiveTab === 'dashboard' ? (
             <DashboardTab
               devices={devices} roomsList={roomsList} gatewayStatus={gatewayStatus} deviceStatus={deviceStatus}
+              otaJobs={otaJobs}
+              onDismissOtaJob={handleDismissOtaJob}
               onToggleDevice={toggleDevice} onDeleteDevice={deleteDevice}
               onOpenAddRoom={() => setIsAddRoomOpen(true)}
               onOpenManageRooms={() => setIsManageRoomsOpen(true)}

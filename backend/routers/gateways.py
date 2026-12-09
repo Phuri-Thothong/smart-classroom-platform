@@ -1,4 +1,5 @@
 import json
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
@@ -15,6 +16,21 @@ router = APIRouter(prefix="/gateways", tags=["Gateways"])
 def get_gateway_status(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     active = db.query(Node.gateway_id).distinct().all()
     return {gw_id: mqtt_shared.gateway_statuses.get(gw_id, "offline") for (gw_id,) in active if gw_id} | mqtt_shared.gateway_statuses
+
+
+@router.get("/ota/progress")
+def get_ota_progress(_: User = Depends(get_current_user)):
+    return {"jobs": mqtt_shared.get_active_ota_jobs()}
+
+
+@router.delete("/ota/progress/{target_type}/{target_id}")
+def clear_ota_progress(
+    target_type: Literal["gateway", "node"],
+    target_id: str,
+    _: User = Depends(require_admin),
+):
+    mqtt_shared.dismiss_ota_job(target_type, target_id.strip())
+    return {"status": "dismissed"}
 
 
 @router.post("/{gateway_id}/ota")
@@ -62,6 +78,18 @@ def trigger_gateway_ota(
     topic = mqtt_shared.MQTT_GATEWAY_OTA_TOPIC.format(gw_id)
     mqtt_shared.mqtt_client.publish(topic, json.dumps({"type": "ota", "payload": payload}))
 
+    job = mqtt_shared.upsert_ota_job(
+        target_type="gateway",
+        target_id=gw_id,
+        gateway_id=gw_id,
+        stage="queued",
+        progress=0,
+        status="in_progress",
+        mode="http",
+        version=resolved_version,
+        target_name=gw_id,
+    )
+
     ver_label = resolved_version or "latest"
     src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
     db.add(
@@ -82,4 +110,5 @@ def trigger_gateway_ota(
         "version": resolved_version,
         "md5": resolved_md5,
         "topic": topic,
+        "job": job,
     }

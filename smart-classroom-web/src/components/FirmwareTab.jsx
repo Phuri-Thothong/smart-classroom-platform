@@ -480,7 +480,7 @@ export default function FirmwareTab() {
                             </div>
                             <div className="min-w-0">
                               <p className="font-mono font-bold text-slate-800">v{rel.version}</p>
-                              <p className="text-xs font-mono text-slate-400 truncate max-w-[220px]" title={rel.filename}>
+                              <p className="text-xs font-mono text-slate-400 truncate max-w-55" title={rel.filename}>
                                 {rel.filename}
                               </p>
                             </div>

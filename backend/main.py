@@ -224,7 +224,9 @@ def on_connect(client, userdata, flags, reason_code, properties):
             (mqtt_shared.MQTT_METADATA_TOPIC, 0),
             (mqtt_shared.MQTT_TELEMETRY_TOPIC, 0),
             (f"{mqtt_shared.PREFIX}/gateways/+/status", 0),
-            (f"{mqtt_shared.PREFIX}/gateways/+/log", 0)
+            (f"{mqtt_shared.PREFIX}/gateways/+/log", 0),
+            (mqtt_shared.MQTT_GATEWAY_OTA_PROGRESS_TOPIC, 0),
+            (mqtt_shared.MQTT_NODE_OTA_PROGRESS_TOPIC, 0),
         ])
     else:
         print(f"[Platform] MQTT Connect Failed: reason_code={reason_code}")
@@ -259,6 +261,41 @@ def on_message(client, userdata, msg):
             mqtt_shared.gateway_statuses[gateway_id] = new_status
         except Exception as e:
             print(f"[MQTT Gateway Status Error] topic={topic}: {e}")
+        return
+
+    if topic.endswith("/ota/progress"):
+        try:
+            prog = json.loads(payload)
+            parts = topic.split("/")
+            # smart-classroom/psu_6610110598/{gateways|nodes}/{id}/ota/progress
+            inferred_type = "gateway" if len(parts) >= 5 and parts[-4] == "gateways" else "node"
+            inferred_id = parts[-3] if len(parts) >= 5 else ""
+
+            t_type = prog.get("target_type") or inferred_type
+            t_id = prog.get("target_id") or inferred_id
+            gw_id = prog.get("gateway_id") or (t_id if t_type == "gateway" else "")
+            stage = prog.get("stage", "transferring")
+            pct = int(prog.get("progress", 0))
+            status = prog.get("status", "in_progress")
+
+            # ข้ามข้อความ completed ตอนบูตปกติของ Gateway หากไม่มีงาน OTA ค้างอยู่
+            existing = mqtt_shared.ota_jobs.get(f"{t_type}:{t_id}")
+            if t_type == "gateway" and stage == "completed" and (not existing or existing.get("status") != "in_progress"):
+                return
+
+            mqtt_shared.upsert_ota_job(
+                target_type=t_type,
+                target_id=t_id,
+                gateway_id=gw_id,
+                stage=stage,
+                progress=pct,
+                status=status,
+                mode=prog.get("mode"),
+                version=prog.get("version"),
+                message=prog.get("message", ""),
+            )
+        except Exception as e:
+            print(f"[MQTT OTA Progress Error] topic={topic}: {e}")
         return
 
     try:

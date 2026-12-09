@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { ServerCrash, Lightbulb, Wind, CheckCircle, Activity, Filter, Plus, UserCheck, Trash2, AlertTriangle, Settings, Edit3, Thermometer, Power, Terminal, ChevronDown, X, RotateCcw, ShieldAlert, Download, Clock, Cpu, Users, Sun, Upload } from 'lucide-react';
+import { ServerCrash, Server, Lightbulb, Wind, CheckCircle, Activity, Filter, Plus, UserCheck, Trash2, AlertTriangle, Settings, Edit3, Thermometer, Power, Terminal, ChevronDown, X, RotateCcw, ShieldAlert, Download, Clock, Cpu, Users, Sun, Upload, RefreshCw } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ConfirmModal from './ConfirmModal';
 import BlocklistModal from './BlocklistModal';
@@ -70,7 +70,7 @@ function parseCapabilities(rawCaps) {
 }
 
 export default function DashboardTab({
-  devices, roomsList, gatewayStatus,
+  devices, roomsList, gatewayStatus, otaJobs = [], onDismissOtaJob,
   onToggleDevice, onDeleteDevice, onOpenAddRoom, onOpenManageRooms, onOpenDeviceSetup, onOpenOta
 }) {
   const [telemetryData, setTelemetryData] = useState([]);
@@ -498,6 +498,28 @@ export default function DashboardTab({
     });
   };
 
+  const activeNodeOtaMap = useMemo(() => {
+    const map = {};
+    otaJobs.forEach(job => {
+      if (job.target_type === 'node' && job.status === 'in_progress') {
+        map[job.target_id] = job;
+      }
+    });
+    return map;
+  }, [otaJobs]);
+
+  const hasGatewayOtaRunning = useMemo(
+    () => otaJobs.some(job => job.target_type === 'gateway' && job.status === 'in_progress'),
+    [otaJobs]
+  );
+
+  const getOtaStageLabel = (job) => {
+    if (job.status === 'error' && job.message) return job.message;
+    const key = `dashboard.otaStages.${job.stage}`;
+    const translated = t(key);
+    return translated === key ? (job.message || job.stage) : translated;
+  };
+
   const metricKey = activeMetric || 'power';
   const activeMetricColor = METRIC_COLORS[metricKey] || METRIC_COLORS.power;
   const activeMetricLabel = t(`dashboard.metricLabels.${metricKey}`);
@@ -505,6 +527,112 @@ export default function DashboardTab({
 
   return (
     <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6">
+
+      {/* ---------------- ACTIVE OTA PROGRESS BANNER ---------------- */}
+      {otaJobs.length > 0 && (
+        <div className="space-y-2.5">
+          {otaJobs.map((job) => {
+            const isGw = job.target_type === 'gateway';
+            const isRunning = job.status === 'in_progress';
+            const isSuccess = job.status === 'success';
+            const isError = job.status === 'error';
+
+            const borderClass = isSuccess
+              ? 'border-emerald-300 bg-emerald-50/60'
+              : isError
+                ? 'border-red-300 bg-red-50/60'
+                : 'border-indigo-200 bg-white';
+
+            const barColor = isSuccess
+              ? 'bg-emerald-500'
+              : isError
+                ? 'bg-red-500'
+                : isGw
+                  ? 'bg-indigo-600'
+                  : 'bg-blue-600';
+
+            return (
+              <div
+                key={job.job_key}
+                className={`rounded-xl shadow-sm border p-3.5 sm:p-4 transition-all ${borderClass}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div
+                      className={`p-2 rounded-lg shrink-0 mt-0.5 ${
+                        isSuccess
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : isError
+                            ? 'bg-red-100 text-red-700'
+                            : isGw
+                              ? 'bg-indigo-100 text-indigo-600'
+                              : 'bg-blue-100 text-blue-600'
+                      }`}
+                    >
+                      {isRunning ? (
+                        <RefreshCw size={17} className="animate-spin" />
+                      ) : isGw ? (
+                        <Server size={17} />
+                      ) : (
+                        <Cpu size={17} />
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                          {isGw ? t('dashboard.otaBannerGateway') : t('dashboard.otaBannerNode')}: {job.target_name || job.target_id}
+                        </span>
+                        {job.version && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px] font-semibold">
+                            v{job.version}
+                          </span>
+                        )}
+                        {!isGw && job.mode && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px] font-bold uppercase">
+                            {job.mode}
+                          </span>
+                        )}
+                      </div>
+                      <p className={`text-xs mt-0.5 ${isError ? 'text-red-700 font-medium' : 'text-slate-500'}`}>
+                        {getOtaStageLabel(job)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-sm sm:text-base font-mono font-bold ${
+                        isSuccess ? 'text-emerald-700' : isError ? 'text-red-700' : 'text-slate-800'
+                      }`}
+                    >
+                      {job.progress}%
+                    </span>
+                    {(!isRunning || isAdmin) && onDismissOtaJob && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissOtaJob(job)}
+                        aria-label={t('common.close')}
+                        className="p-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 transition-colors"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Progress Bar Track */}
+                <div className="mt-2.5 w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ease-out ${barColor}`}
+                    style={{ width: `${Math.max(2, Math.min(100, job.progress || 0))}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* ---------------- 0. KPI SUMMARY CARDS ---------------- */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
@@ -693,10 +821,11 @@ export default function DashboardTab({
                   <button
                     type="button"
                     onClick={() => onOpenOta?.({ type: 'gateway' })}
-                    className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
-                    title={t('dashboard.gatewayOta')}
+                    disabled={hasGatewayOtaRunning}
+                    className={`p-1.5 rounded-md transition-colors ${hasGatewayOtaRunning ? 'text-indigo-500 bg-indigo-50 cursor-wait' : 'text-indigo-600 hover:bg-indigo-50'}`}
+                    title={hasGatewayOtaRunning ? t('dashboard.otaInProgress') : t('dashboard.gatewayOta')}
                   >
-                    <Upload size={18} />
+                    {hasGatewayOtaRunning ? <RefreshCw size={18} className="animate-spin" /> : <Upload size={18} />}
                   </button>
                   <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
                     <ShieldAlert size={18} />
@@ -731,6 +860,8 @@ export default function DashboardTab({
                   const isOffline = device.status === 'offline';
                   const isVirtualNode = Boolean(device.gateway_id && device.node_id?.startsWith(`${device.gateway_id}-`));
                   const isGwOnline = gatewayStatus[device.gateway_id] === 'online';
+                  const nodeOtaJob = activeNodeOtaMap[device.node_id];
+                  const isNodeOtaRunning = Boolean(nodeOtaJob);
 
                   const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
                   const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -743,9 +874,9 @@ export default function DashboardTab({
                   return (
                     <div key={`m-${device.node_id}`} className={`p-3.5 space-y-2.5 ${isOffline ? 'opacity-75' : ''}`}>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
                           <div className={`p-2 rounded-lg shrink-0 mt-0.5 ${iconBgColor}`}>{getDeviceIcon(device.device_type)}</div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <p className={`text-sm font-semibold truncate ${isOffline ? 'text-slate-500' : 'text-slate-800'}`}>
                               {device.device_name || device.node_id}
                             </p>
@@ -763,6 +894,21 @@ export default function DashboardTab({
                                 </span>
                               )}
                             </div>
+
+                            {nodeOtaJob && (
+                              <div className="mt-2 space-y-1 max-w-xs">
+                                <div className="flex items-center justify-between text-[10px] font-medium text-blue-700">
+                                  <span className="truncate">{getOtaStageLabel(nodeOtaJob)}</span>
+                                  <span className="font-mono font-bold ml-2 shrink-0">{nodeOtaJob.progress}%</span>
+                                </div>
+                                <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
+                                    style={{ width: `${Math.max(4, nodeOtaJob.progress)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -797,11 +943,11 @@ export default function DashboardTab({
                                 <button
                                   type="button"
                                   onClick={() => onOpenOta?.({ type: 'node', device })}
-                                  disabled={!isGwOnline}
-                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100'}`}
-                                  title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                  disabled={!isGwOnline || isNodeOtaRunning}
+                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isNodeOtaRunning ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100'}`}
+                                  title={isNodeOtaRunning ? t('dashboard.otaInProgress') : isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
                                 >
-                                  <Upload size={14} />
+                                  {isNodeOtaRunning ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
                                 </button>
                               )}
                               <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
@@ -817,11 +963,11 @@ export default function DashboardTab({
                                 <button
                                   type="button"
                                   onClick={() => onOpenOta?.({ type: 'node', device })}
-                                  disabled={!isGwOnline || isOffline}
-                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
-                                  title={!isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
+                                  disabled={!isGwOnline || isOffline || isNodeOtaRunning}
+                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline || isNodeOtaRunning ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
+                                  title={isNodeOtaRunning ? t('dashboard.otaInProgress') : !isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
                                 >
-                                  <Upload size={16} />
+                                  {isNodeOtaRunning ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
                                 </button>
                               )}
                               <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
@@ -859,6 +1005,8 @@ export default function DashboardTab({
                       const isOffline = device.status === 'offline';
                       const isVirtualNode = Boolean(device.gateway_id && device.node_id?.startsWith(`${device.gateway_id}-`));
                       const isGwOnline = gatewayStatus[device.gateway_id] === 'online';
+                      const nodeOtaJob = activeNodeOtaMap[device.node_id];
+                      const isNodeOtaRunning = Boolean(nodeOtaJob);
 
                       const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
                       const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -873,7 +1021,7 @@ export default function DashboardTab({
                           <td className="p-3.5">
                             <div className="flex items-center space-x-3">
                               <div className={`p-2 rounded-lg shrink-0 ${iconBgColor}`}>{getDeviceIcon(device.device_type)}</div>
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <p className={`font-medium truncate ${isOffline ? 'text-slate-500' : 'text-slate-800'}`}>{device.device_name || device.node_id}</p>
                                 <div className="flex items-center space-x-1.5 text-xs text-slate-400 mt-0.5 truncate">
                                   <span className="truncate">{device.node_id}</span>
@@ -886,6 +1034,21 @@ export default function DashboardTab({
                                     <><span className="shrink-0">•</span><span className="font-mono text-indigo-500 shrink-0">v{device.firmware_version}</span></>
                                   )}
                                 </div>
+
+                                {nodeOtaJob && (
+                                  <div className="mt-1.5 space-y-1 max-w-xs">
+                                    <div className="flex items-center justify-between text-[10px] font-medium text-blue-700">
+                                      <span className="truncate">{getOtaStageLabel(nodeOtaJob)}</span>
+                                      <span className="font-mono font-bold ml-2 shrink-0">{nodeOtaJob.progress}%</span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
+                                        style={{ width: `${Math.max(4, nodeOtaJob.progress)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </td>
@@ -920,11 +1083,11 @@ export default function DashboardTab({
                                     <button
                                       type="button"
                                       onClick={() => onOpenOta?.({ type: 'node', device })}
-                                      disabled={!isGwOnline}
-                                      className={`p-1.5 rounded shadow-sm transition-colors border ${!isGwOnline ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border-indigo-100'}`}
-                                      title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                      disabled={!isGwOnline || isNodeOtaRunning}
+                                      className={`p-1.5 rounded shadow-sm transition-colors border ${!isGwOnline || isNodeOtaRunning ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border-indigo-100'}`}
+                                      title={isNodeOtaRunning ? t('dashboard.otaInProgress') : isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
                                     >
-                                      <Upload size={14} />
+                                      {isNodeOtaRunning ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
                                     </button>
                                   )}
                                   <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title={t('dashboard.reject')}>
@@ -940,11 +1103,11 @@ export default function DashboardTab({
                                     <button
                                       type="button"
                                       onClick={() => onOpenOta?.({ type: 'node', device })}
-                                      disabled={!isGwOnline || isOffline}
-                                      className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
-                                      title={!isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
+                                      disabled={!isGwOnline || isOffline || isNodeOtaRunning}
+                                      className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline || isNodeOtaRunning ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
+                                      title={isNodeOtaRunning ? t('dashboard.otaInProgress') : !isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
                                     >
-                                      <Upload size={16} />
+                                      {isNodeOtaRunning ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
                                     </button>
                                   )}
                                   <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>

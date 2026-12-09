@@ -455,6 +455,17 @@ def trigger_node_ota(
 
     ver_label = resolved_version or "latest"
     src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
+    job = mqtt_shared.upsert_ota_job(
+        target_type="node",
+        target_id=device_id,
+        gateway_id=target_gw,
+        stage="queued",
+        progress=0,
+        status="in_progress",
+        mode=req.mode,
+        version=resolved_version,
+        target_name=node.device_name or device_id,
+    )
     db.add(
         SystemLog(
             source="MANUAL",
@@ -478,4 +489,5 @@ def trigger_node_ota(
         "version": resolved_version,
         "md5": resolved_md5,
         "topic": topic,
+        "job": job,
     }
