@@ -267,12 +267,14 @@ public:
     // 0.5 จัดการ LOCAL_ACK จาก Gateway นอก Wi-Fi Task (บันทึก NVS อย่างปลอดภัย)
     if (_pendingAckReceived) {
       uint8_t gwMac[6];
+      uint8_t ackCh = 0;
       portENTER_CRITICAL(&mux());
       memcpy(gwMac, _pendingGatewayMac, 6);
+      ackCh = _pendingAckChannel;
       _pendingAckReceived = false;
       portEXIT_CRITICAL(&mux());
 
-      _handleAckInLoop(gwMac, now);
+      _handleAckInLoop(gwMac, ackCh, now);
     }
 
     // 0.6 จัดการผลการส่งแพ็กเก็ต Unicast (เกณฑ์พลาดติดกัน 3 ครั้ง + Fast Retry)
@@ -874,10 +876,17 @@ private:
     }
   }
 
-  void _handleAckInLoop(const uint8_t* gwMac, unsigned long now) {
+  void _handleAckInLoop(const uint8_t* gwMac, uint8_t ackCh, unsigned long now) {
     _unackedMetadataCount = 0;
     _consecutiveSendFails = 0;
     _pendingRetry = false;
+    if (ackCh >= 1 && ackCh <= 13 && ackCh != _currentChannel) {
+      Serial.printf("[Core] Adjusting channel from %d -> %d (exact Gateway channel)\n",
+                    _currentChannel, ackCh);
+      _currentChannel = ackCh;
+      _setWifiChannel(_currentChannel);
+    }
+
     _ensureGatewayPeer(gwMac);
 
     if (!_isChannelLocked) {
@@ -1137,6 +1146,7 @@ private:
   volatile bool _pendingConfigApply  = false;
   volatile bool _pendingAckReceived  = false;
   volatile bool _pendingCommandFlag  = false;
+  volatile uint8_t _pendingAckChannel = 0;
   volatile uint8_t _pendingCommandCode = 0;
   volatile int8_t _sendResultFlag    = 0;
   uint8_t _pendingGatewayMac[6]      = {0};

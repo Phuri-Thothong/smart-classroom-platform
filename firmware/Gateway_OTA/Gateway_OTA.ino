@@ -2,6 +2,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Update.h>
+#include <MD5Builder.h>
 #include <PubSubClient.h>
 #include <esp_now.h>
 #include <ArduinoJson.h>
@@ -23,18 +24,21 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.2.1-S3"
+#define GW_FIRMWARE_VERSION "1.3.0-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
 // ==========================================
-const uint32_t WDT_TIMEOUT_SEC            = 30;       // บังคับรีบูตหาก loop ค้างเกิน 30 วินาที
-const unsigned long WIFI_BOOT_TIMEOUT_MS  = 60000UL;  // ต่อ Wi-Fi ตอนบูตไม่ได้เกิน 60 วินาที -> รีบูต
-const unsigned long WIFI_RETRY_INTERVAL   = 15000UL;  // ลองต่อ Wi-Fi ใหม่ทุก 15 วินาที
-const unsigned long WIFI_OFFLINE_REBOOT   = 180000UL; // Wi-Fi หลุดต่อเนื่องเกิน 3 นาที -> รีบูต
-const unsigned long MQTT_RETRY_INTERVAL   = 5000UL;   // ลองต่อ MQTT ใหม่ทุก 5 วินาที
-const unsigned long MQTT_OFFLINE_REBOOT   = 300000UL; // MQTT หลุดต่อเนื่องเกิน 5 นาที -> รีบูต
-const unsigned long OTA_STREAM_TIMEOUT_MS = 20000UL;  // ดาวน์โหลด OTA ค้างไม่มีข้อมูลเกิน 20 วินาที -> ยกเลิก
+const uint32_t WDT_TIMEOUT_SEC             = 30;               // บังคับรีบูตหาก loop ค้างเกิน 30 วินาที
+const unsigned long WIFI_BOOT_TIMEOUT_MS   = 60000UL;          // ต่อ Wi-Fi ตอนบูตไม่ได้เกิน 60 วินาที -> รีบูต
+const unsigned long WIFI_RETRY_INTERVAL    = 15000UL;          // ลองต่อ Wi-Fi ใหม่ทุก 15 วินาที
+const unsigned long WIFI_OFFLINE_REBOOT    = 180000UL;         // Wi-Fi หลุดต่อเนื่องเกิน 3 นาที -> รีบูต
+const unsigned long MQTT_RETRY_INTERVAL    = 5000UL;           // ลองต่อ MQTT ใหม่ทุก 5 วินาที
+const unsigned long MQTT_OFFLINE_REBOOT    = 300000UL;         // MQTT หลุดต่อเนื่องเกิน 5 นาที -> รีบูต
+const unsigned long OTA_STREAM_TIMEOUT_MS  = 20000UL;          // ดาวน์โหลด OTA ค้างไม่มีข้อมูลเกิน 20 วินาที -> ยกเลิก
+const size_t        NODE_OTA_MAX_BYTES     = 1966080UL;        // เพดานไฟล์ Node .bin (1.9 MB ตาม Minimal SPIFFS)
+const uint16_t      NODE_OTA_HTTP_PORT     = 8080;             // พอร์ต SoftAP HTTP Server สำหรับ Mode B
+const unsigned long NODE_OTA_HTTP_WAIT_MS  = 45000UL;          // เวลารอ Node ดึงไฟล์จาก SoftAP สูงสุด 45 วินาที
 
 const char* MQTT_BROKER   = "broker.hivemq.com";
 const int   MQTT_PORT     = 1883;
@@ -54,6 +58,9 @@ PubSubClient mqtt(espClient);
 Preferences preferences;
 WebServer server(80);
 
+// บัฟเฟอร์ Static 4KB สำหรับงานสตรีม OTA (ลดภาระ Stack)
+static uint8_t otaIoBuf[4096];
+
 // ตัวแปรติดตามสถานะ Auto-Recovery
 unsigned long wifiDisconnectedAt = 0;
 unsigned long lastWifiRetryTime  = 0;
@@ -62,13 +69,24 @@ unsigned long lastMqttRetryTime  = 0;
 bool firstMqttAttempt = true;
 bool otaBootConfirmed = false;
 
-// ตัวแปรสถานะ Gateway Self-OTA (รับจาก MQTT Callback แล้วค่อยรันใน loop())
-bool pendingGatewayOta = false;
-bool otaInProgress     = false;
+// ตัวแปรสถานะ Gateway Self-OTA (เฟส 2)
+bool pendingGatewayOta   = false;
+bool otaInProgress       = false;
 String pendingOtaUrl     = "";
 String pendingOtaVersion = "";
 String pendingOtaMd5     = "";
 bool pendingOtaForce     = false;
+
+// ตัวแปรสถานะ Node OTA (เฟส 3: Hybrid Mode A + Mode B)
+bool pendingNodeOta          = false;
+String pendingNodeOtaId      = "";
+String pendingNodeOtaUrl     = "";
+String pendingNodeOtaVersion = "";
+String pendingNodeOtaMd5     = "";
+String pendingNodeOtaMode    = "auto"; // "auto" | "espnow" | "http"
+
+// Forward Declarations
+void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len);
 
 // ==========================================
 // WATCHDOG, RESET REASON & OTA ROLLBACK HELPERS
@@ -154,7 +172,7 @@ String getRunningPartitionLabel() {
 
 void printHardwareDiagnostics() {
   Serial.println("\n==========================================");
-  Serial.println("  Smart Classroom Gateway - OTA Phase 2 (S3)");
+  Serial.println("  Smart Classroom Gateway - OTA Phase 3 (S3)");
   Serial.println("==========================================");
   Serial.printf("Chip Model       : %s (Rev %d, %d Cores @ %u MHz)\n",
                 ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(), ESP.getCpuFreqMHz());
@@ -169,7 +187,7 @@ void printHardwareDiagnostics() {
                   ESP.getFreePsram() / (1024.0f * 1024.0f));
     void* testBuf = ps_malloc(1024 * 1024);
     if (testBuf != nullptr) {
-      Serial.println("PSRAM 1MB Test   : PASS (Ready for OTA Staging Buffer)");
+      Serial.println("PSRAM 1MB Test   : PASS (Ready for Hybrid Node OTA)");
       free(testBuf);
     } else {
       Serial.println("PSRAM 1MB Test   : FAIL (Cannot allocate 1MB in PSRAM)");
@@ -376,6 +394,26 @@ void saveNodeMAC(String device_id, const uint8_t * mac_addr) {
   }
 }
 
+bool findNodeMAC(const String& device_id, uint8_t outMac[6]) {
+  for (int i = 0; i < nodeCount; i++) {
+    if (nodes[i].device_id == device_id) {
+      memcpy(outMac, nodes[i].mac, 6);
+      return true;
+    }
+  }
+  return false;
+}
+
+void ensureEspNowPeer(const uint8_t* mac) {
+  if (!esp_now_is_peer_exist(mac)) {
+    esp_now_peer_info_t peerInfo = {};
+    memcpy(peerInfo.peer_addr, mac, 6);
+    peerInfo.channel = 0;
+    peerInfo.encrypt = false;
+    esp_now_add_peer(&peerInfo);
+  }
+}
+
 typedef struct { uint8_t mac[6]; uint8_t data[250]; int len; } EspNowMessage;
 QueueHandle_t espNowQueue;
 unsigned long mqttConnectedAt = 0;
@@ -386,8 +424,10 @@ unsigned long mqttConnectedAt = 0;
 void systemLog(String level, String message) {
   Serial.println("[" + level + "] | " + message);
   if (mqtt.connected()) {
+    String safeMsg = message;
+    safeMsg.replace("\"", "'");
     String logTopic = PREFIX + "/gateways/" + gateway_id + "/log";
-    String payload = "{\"level\":\"" + level + "\",\"msg\":\"" + message + "\"}";
+    String payload = "{\"level\":\"" + level + "\",\"msg\":\"" + safeMsg + "\"}";
     mqtt.publish(logTopic.c_str(), payload.c_str());
   }
 }
@@ -446,25 +486,25 @@ void performGatewaySelfOta() {
   pendingOtaForce = false;
 
   if (url.length() == 0 || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-    systemLog("ERROR", "[OTA] Invalid firmware URL: " + url);
+    systemLog("ERROR", "[OTA-GW] Invalid firmware URL: " + url);
     otaInProgress = false;
     return;
   }
 
   if (!forceUpdate && targetVer.length() > 0 && targetVer == String(GW_FIRMWARE_VERSION)) {
-    systemLog("INFO", "[OTA] Gateway already running version " + targetVer + " (skipped)");
+    systemLog("INFO", "[OTA-GW] Gateway already running version " + targetVer + " (skipped)");
     otaInProgress = false;
     return;
   }
 
   const esp_partition_t* nextOta = esp_ota_get_next_update_partition(NULL);
   if (!nextOta) {
-    systemLog("ERROR", "[OTA] No OTA partition available! Check Partition Scheme.");
+    systemLog("ERROR", "[OTA-GW] No OTA partition available! Check Partition Scheme.");
     otaInProgress = false;
     return;
   }
 
-  systemLog("INFO", "[OTA] Starting Self-OTA -> Target: " +
+  systemLog("INFO", "[OTA-GW] Starting Self-OTA -> Target: " +
                     (targetVer.length() > 0 ? targetVer : String("unspecified")) +
                     " | Slot: " + String(nextOta->label) + " | URL: " + url);
   mqtt.loop();
@@ -481,14 +521,14 @@ void performGatewaySelfOta() {
 
   bool began = false;
   if (isHttps) {
-    secureClient.setInsecure(); // รองรับ HTTPS (GitHub Releases / Cloud Storage)
+    secureClient.setInsecure();
     began = http.begin(secureClient, url);
   } else {
     began = http.begin(plainClient, url);
   }
 
   if (!began) {
-    systemLog("ERROR", "[OTA] HTTP client failed to initialize URL");
+    systemLog("ERROR", "[OTA-GW] HTTP client failed to initialize URL");
     otaInProgress = false;
     return;
   }
@@ -498,7 +538,7 @@ void performGatewaySelfOta() {
   esp_task_wdt_reset();
 
   if (httpCode != HTTP_CODE_OK) {
-    systemLog("ERROR", "[OTA] Download failed, HTTP code: " + String(httpCode) +
+    systemLog("ERROR", "[OTA-GW] Download failed, HTTP code: " + String(httpCode) +
                        " (" + http.errorToString(httpCode) + ")");
     http.end();
     otaInProgress = false;
@@ -506,23 +546,16 @@ void performGatewaySelfOta() {
   }
 
   int contentLength = http.getSize();
-  if (contentLength <= 0) {
-    systemLog("ERROR", "[OTA] Invalid Content-Length (" + String(contentLength) + "). Server must send file size.");
-    http.end();
-    otaInProgress = false;
-    return;
-  }
-
-  if ((size_t)contentLength > nextOta->size) {
-    systemLog("ERROR", "[OTA] Firmware too large (" + String(contentLength) +
-                       "B > slot " + String(nextOta->size) + "B)");
+  if (contentLength <= 0 || (size_t)contentLength > nextOta->size) {
+    systemLog("ERROR", "[OTA-GW] Invalid Content-Length (" + String(contentLength) +
+                       "B / slot " + String(nextOta->size) + "B)");
     http.end();
     otaInProgress = false;
     return;
   }
 
   if (!Update.begin((size_t)contentLength, U_FLASH)) {
-    systemLog("ERROR", "[OTA] Update.begin() failed: " + String(Update.errorString()));
+    systemLog("ERROR", "[OTA-GW] Update.begin() failed: " + String(Update.errorString()));
     http.end();
     otaInProgress = false;
     return;
@@ -531,13 +564,10 @@ void performGatewaySelfOta() {
   if (expectedMd5.length() == 32) {
     expectedMd5.toLowerCase();
     Update.setMD5(expectedMd5.c_str());
-    Serial.println("[OTA] MD5 verification enabled: " + expectedMd5);
+    Serial.println("[OTA-GW] MD5 verification enabled: " + expectedMd5);
   }
 
-  Serial.printf("[OTA] Downloading & flashing %d bytes to %s...\n", contentLength, nextOta->label);
-
   WiFiClient* stream = http.getStreamPtr();
-  uint8_t buff[4096];
   size_t writtenTotal = 0;
   int lastLoggedPct = -1;
   unsigned long lastDataTime = millis();
@@ -547,10 +577,10 @@ void performGatewaySelfOta() {
     esp_task_wdt_reset();
     size_t avail = stream->available();
     if (avail > 0) {
-      size_t toRead = (avail > sizeof(buff)) ? sizeof(buff) : avail;
-      int readLen = stream->readBytes(buff, toRead);
+      size_t toRead = (avail > sizeof(otaIoBuf)) ? sizeof(otaIoBuf) : avail;
+      int readLen = stream->readBytes(otaIoBuf, toRead);
       if (readLen > 0) {
-        size_t written = Update.write(buff, (size_t)readLen);
+        size_t written = Update.write(otaIoBuf, (size_t)readLen);
         if (written != (size_t)readLen) {
           otaError = "Flash write error: " + String(Update.errorString());
           break;
@@ -561,7 +591,7 @@ void performGatewaySelfOta() {
         int pct = (int)((writtenTotal * 100ULL) / (size_t)contentLength);
         if (pct >= lastLoggedPct + 25 || pct == 100) {
           lastLoggedPct = (pct / 25) * 25;
-          Serial.printf("[OTA] Progress: %d%% (%u / %d bytes)\n", pct, (unsigned int)writtenTotal, contentLength);
+          Serial.printf("[OTA-GW] Progress: %d%% (%u / %d bytes)\n", pct, (unsigned int)writtenTotal, contentLength);
           if (mqtt.connected()) mqtt.loop();
         }
       }
@@ -583,23 +613,569 @@ void performGatewaySelfOta() {
 
   if (otaError.length() > 0) {
     Update.abort();
-    systemLog("ERROR", "[OTA] Aborted: " + otaError);
+    systemLog("ERROR", "[OTA-GW] Aborted: " + otaError);
     otaInProgress = false;
     return;
   }
 
-  if (Update.end(true)) {
-    if (Update.isFinished()) {
-      systemLog("INFO", "[OTA] Update SUCCESS (" + String(writtenTotal) + "B flashed to " +
-                        String(nextOta->label) + ")! Rebooting Gateway...");
-      mqtt.loop();
-      delay(600);
-      ESP.restart();
-    } else {
-      systemLog("ERROR", "[OTA] Update not finished: " + String(Update.errorString()));
-    }
+  if (Update.end(true) && Update.isFinished()) {
+    systemLog("INFO", "[OTA-GW] Update SUCCESS (" + String(writtenTotal) + "B flashed to " +
+                      String(nextOta->label) + ")! Rebooting Gateway...");
+    mqtt.loop();
+    delay(600);
+    ESP.restart();
   } else {
-    systemLog("ERROR", "[OTA] Update.end() failed: " + String(Update.errorString()));
+    systemLog("ERROR", "[OTA-GW] Update.end() failed: " + String(Update.errorString()));
+  }
+
+  otaInProgress = false;
+}
+
+// ==========================================
+// PHASE 3: HYBRID NODE OTA (PSRAM STAGING + MODE A + MODE B)
+// ==========================================
+String otaStatusToStr(uint8_t st) {
+  switch (st) {
+    case OTA_STATUS_OK:          return "OK";
+    case OTA_STATUS_READY:       return "READY";
+    case OTA_STATUS_DONE:        return "DONE";
+    case OTA_STATUS_RETRY:       return "RETRY";
+    case OTA_STATUS_ERR_SIZE:    return "ERR_SIZE";
+    case OTA_STATUS_ERR_BEGIN:   return "ERR_BEGIN";
+    case OTA_STATUS_ERR_CRC:     return "ERR_CRC";
+    case OTA_STATUS_ERR_WRITE:   return "ERR_WRITE";
+    case OTA_STATUS_ERR_MD5:     return "ERR_MD5";
+    case OTA_STATUS_ERR_SESSION: return "ERR_SESSION";
+    case OTA_STATUS_ERR_HTTP:    return "ERR_HTTP";
+    default:                     return "STATUS_" + String(st);
+  }
+}
+
+// 1. ดาวน์โหลดไฟล์ .bin ของ Node มาเก็บใน PSRAM 8MB พร้อมคำนวณ/ตรวจ MD5
+uint8_t* downloadFirmwareToPsram(const String& url, const String& expectedMd5,
+                                 size_t& outSize, String& outComputedMd5, String& outErr) {
+  outSize = 0;
+  outComputedMd5 = "";
+  outErr = "";
+
+  if (!psramFound()) {
+    outErr = "PSRAM not available on Gateway";
+    return nullptr;
+  }
+
+  bool isHttps = url.startsWith("https://");
+  WiFiClient plainClient;
+  WiFiClientSecure secureClient;
+  HTTPClient http;
+
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setTimeout(15000);
+  http.setUserAgent("SmartClassroom-Gateway-NodeOTA/" GW_FIRMWARE_VERSION);
+
+  bool began = isHttps ? (secureClient.setInsecure(), http.begin(secureClient, url))
+                       : http.begin(plainClient, url);
+  if (!began) {
+    outErr = "HTTP client init failed";
+    return nullptr;
+  }
+
+  esp_task_wdt_reset();
+  int httpCode = http.GET();
+  esp_task_wdt_reset();
+
+  if (httpCode != HTTP_CODE_OK) {
+    outErr = "HTTP GET failed (code=" + String(httpCode) + ")";
+    http.end();
+    return nullptr;
+  }
+
+  int contentLength = http.getSize();
+  if (contentLength <= 0 || (size_t)contentLength > NODE_OTA_MAX_BYTES) {
+    outErr = "Invalid firmware size (" + String(contentLength) + "B, max " + String(NODE_OTA_MAX_BYTES) + "B)";
+    http.end();
+    return nullptr;
+  }
+
+  uint8_t* buf = (uint8_t*)ps_malloc((size_t)contentLength);
+  if (!buf) {
+    outErr = "ps_malloc failed for " + String(contentLength) + " bytes";
+    http.end();
+    return nullptr;
+  }
+
+  MD5Builder md5;
+  md5.begin();
+
+  WiFiClient* stream = http.getStreamPtr();
+  size_t readTotal = 0;
+  int lastPct = -1;
+  unsigned long lastDataTime = millis();
+
+  while (readTotal < (size_t)contentLength) {
+    esp_task_wdt_reset();
+    size_t avail = stream->available();
+    if (avail > 0) {
+      size_t remain = (size_t)contentLength - readTotal;
+      size_t toRead = avail;
+      if (toRead > sizeof(otaIoBuf)) toRead = sizeof(otaIoBuf);
+      if (toRead > remain) toRead = remain;
+
+      int r = stream->readBytes(otaIoBuf, toRead);
+      if (r > 0) {
+        memcpy(buf + readTotal, otaIoBuf, (size_t)r);
+        md5.add(otaIoBuf, (size_t)r);
+        readTotal += (size_t)r;
+        lastDataTime = millis();
+
+        int pct = (int)((readTotal * 100ULL) / (size_t)contentLength);
+        if (pct >= lastPct + 25 || pct == 100) {
+          lastPct = (pct / 25) * 25;
+          Serial.printf("[OTA-PSRAM] Staging: %d%% (%u / %d bytes)\n", pct, (unsigned int)readTotal, contentLength);
+          if (mqtt.connected()) mqtt.loop();
+        }
+      }
+    } else {
+      if (!http.connected() && stream->available() == 0) {
+        outErr = "Download closed early (" + String(readTotal) + "/" + String(contentLength) + "B)";
+        break;
+      }
+      if (millis() - lastDataTime >= OTA_STREAM_TIMEOUT_MS) {
+        outErr = "Download stalled (20s timeout)";
+        break;
+      }
+      delay(10);
+    }
+  }
+
+  http.end();
+  esp_task_wdt_reset();
+
+  if (outErr.length() > 0 || readTotal != (size_t)contentLength) {
+    free(buf);
+    if (outErr.length() == 0) outErr = "Size mismatch after download";
+    return nullptr;
+  }
+
+  md5.calculate();
+  outComputedMd5 = md5.toString();
+  outComputedMd5.toLowerCase();
+
+  if (expectedMd5.length() == 32) {
+    String expLower = expectedMd5;
+    expLower.toLowerCase();
+    if (outComputedMd5 != expLower) {
+      outErr = "MD5 mismatch (expected=" + expLower + ", actual=" + outComputedMd5 + ")";
+      free(buf);
+      return nullptr;
+    }
+  }
+
+  outSize = readTotal;
+  return buf;
+}
+
+// รอ OtaAckPacket จาก Node เป้าหมาย (พร้อมดูแลแพ็กเก็ตของโหนดอื่นไม่ให้ตกหล่น)
+bool waitForNodeOtaAck(const uint8_t targetMac[6], uint16_t sessionId,
+                       uint16_t expectedChunk, unsigned long timeoutMs, OtaAckPacket& outAck) {
+  unsigned long startMs = millis();
+  EspNowMessage qMsg;
+
+  while (millis() - startMs < timeoutMs) {
+    esp_task_wdt_reset();
+    if (xQueueReceive(espNowQueue, &qMsg, pdMS_TO_TICKS(5)) == pdTRUE) {
+      if (qMsg.data[0] == MSG_TYPE_OTA_ACK && qMsg.len == sizeof(OtaAckPacket)) {
+        if (memcmp(qMsg.mac, targetMac, 6) == 0) {
+          OtaAckPacket ack;
+          memcpy(&ack, qMsg.data, sizeof(OtaAckPacket));
+          if (ack.session_id == sessionId) {
+            if (ack.chunk_index == expectedChunk || ack.status != OTA_STATUS_OK) {
+              outAck = ack;
+              return true;
+            }
+          }
+        }
+      } else {
+        // แพ็กเก็ตของโหนดอื่นในห้อง -> ประมวลผลตามปกติไม่ปล่อยทิ้ง
+        processEspNowData(qMsg.mac, qMsg.data, qMsg.len);
+      }
+    }
+  }
+  return false;
+}
+
+void sendNodeOtaAbort(const uint8_t targetMac[6], uint16_t sessionId, uint8_t reason) {
+  OtaAbortPacket pkt = {};
+  pkt.msg_type = MSG_TYPE_OTA_ABORT;
+  pkt.session_id = sessionId;
+  pkt.reason = reason;
+  esp_now_send(targetMac, (uint8_t*)&pkt, sizeof(pkt));
+}
+
+// 2. โหมดหลัก (Mode A): ส่งไฟล์จาก PSRAM ผ่าน ESP-NOW Chunked ทีละ 200B + CRC-16 + ACK
+bool runNodeOtaModeA(const String& nodeId, const uint8_t targetMac[6],
+                     const uint8_t* fwBuf, size_t fwSize,
+                     const String& targetVer, const String& md5Hex, uint16_t sessionId) {
+  ensureEspNowPeer(targetMac);
+
+  uint16_t totalChunks = (uint16_t)((fwSize + OTA_CHUNK_MAX_BYTES - 1) / OTA_CHUNK_MAX_BYTES);
+  unsigned long startTime = millis();
+
+  systemLog("INFO", "[OTA-A] Starting ESP-NOW Chunked OTA for " + nodeId +
+                    " (" + String(fwSize) + "B, " + String(totalChunks) + " chunks, Session:" + String(sessionId) + ")");
+
+  // Step 1: ส่ง OTA_START และรอ OTA_STATUS_READY
+  OtaStartPacket startPkt = {};
+  startPkt.msg_type = MSG_TYPE_OTA_START;
+  startPkt.session_id = sessionId;
+  startPkt.total_size = (uint32_t)fwSize;
+  startPkt.chunk_size = OTA_CHUNK_MAX_BYTES;
+  startPkt.total_chunks = totalChunks;
+  strncpy(startPkt.version, targetVer.c_str(), sizeof(startPkt.version) - 1);
+  strncpy(startPkt.md5, md5Hex.c_str(), sizeof(startPkt.md5) - 1);
+
+  bool startReady = false;
+  OtaAckPacket ack = {};
+  for (int attempt = 1; attempt <= 5; attempt++) {
+    esp_now_send(targetMac, (uint8_t*)&startPkt, sizeof(startPkt));
+    if (waitForNodeOtaAck(targetMac, sessionId, OTA_CHUNK_CTRL_INDEX, 1500UL, ack)) {
+      if (ack.status == OTA_STATUS_READY) {
+        startReady = true;
+        break;
+      }
+      systemLog("ERROR", "[OTA-A] Node rejected OTA_START: " + otaStatusToStr(ack.status));
+      return false;
+    }
+    Serial.printf("[OTA-A] Waiting START ACK retry %d/5...\n", attempt);
+  }
+
+  if (!startReady) {
+    systemLog("WARN", "[OTA-A] No READY ACK from " + nodeId + " on OTA_START");
+    return false;
+  }
+
+  // Step 2: ส่ง OTA_DATA ทีละก้อนพร้อมตรวจ ACK และ Retry
+  uint16_t chunkIdx = 0;
+  uint32_t totalRetries = 0;
+  int lastSerialPct = -1;
+  int lastMqttPct = -1;
+
+  while (chunkIdx < totalChunks) {
+    esp_task_wdt_reset();
+    if ((chunkIdx % 50 == 0) && mqtt.connected()) mqtt.loop();
+
+    size_t offset = (size_t)chunkIdx * OTA_CHUNK_MAX_BYTES;
+    uint16_t chunkLen = (uint16_t)((fwSize - offset > OTA_CHUNK_MAX_BYTES) ? OTA_CHUNK_MAX_BYTES : (fwSize - offset));
+
+    OtaDataPacket dataPkt = {};
+    dataPkt.msg_type = MSG_TYPE_OTA_DATA;
+    dataPkt.session_id = sessionId;
+    dataPkt.chunk_index = chunkIdx;
+    dataPkt.data_len = chunkLen;
+    memcpy(dataPkt.data, fwBuf + offset, chunkLen);
+    dataPkt.crc16 = smartClassCrc16(dataPkt.data, chunkLen);
+
+    bool chunkOk = false;
+    bool resyncRequested = false;
+
+    for (int attempt = 1; attempt <= 8; attempt++) {
+      esp_now_send(targetMac, (uint8_t*)&dataPkt, sizeof(dataPkt));
+      if (waitForNodeOtaAck(targetMac, sessionId, chunkIdx, 500UL, ack)) {
+        if (ack.status == OTA_STATUS_OK && ack.chunk_index == chunkIdx) {
+          chunkOk = true;
+          break;
+        }
+        if (ack.status == OTA_STATUS_RETRY && ack.chunk_index < totalChunks) {
+          chunkIdx = ack.chunk_index;
+          totalRetries++;
+          resyncRequested = true;
+          break;
+        }
+        if (ack.status == OTA_STATUS_ERR_CRC) {
+          totalRetries++;
+          continue;
+        }
+        systemLog("ERROR", "[OTA-A] Fatal error at chunk " + String(chunkIdx) + ": " + otaStatusToStr(ack.status));
+        sendNodeOtaAbort(targetMac, sessionId, ack.status);
+        return false;
+      }
+      totalRetries++;
+    }
+
+    if (resyncRequested) continue;
+
+    if (!chunkOk) {
+      systemLog("WARN", "[OTA-A] Chunk " + String(chunkIdx) + "/" + String(totalChunks) + " failed after 8 retries");
+      sendNodeOtaAbort(targetMac, sessionId, OTA_STATUS_RETRY);
+      return false;
+    }
+
+    chunkIdx++;
+    int pct = (int)(((uint32_t)chunkIdx * 100UL) / totalChunks);
+    if (pct >= lastSerialPct + 10 || pct == 100) {
+      lastSerialPct = (pct / 10) * 10;
+      Serial.printf("[OTA-A] %s Progress: %d%% (chunk %u/%u, retries=%u)\n",
+                    nodeId.c_str(), pct, chunkIdx, totalChunks, (unsigned int)totalRetries);
+    }
+    if (pct >= lastMqttPct + 25 && pct < 100) {
+      lastMqttPct = (pct / 25) * 25;
+      systemLog("INFO", "[OTA-A] " + nodeId + " Progress: " + String(pct) + "% (retries=" + String(totalRetries) + ")");
+    }
+  }
+
+  // Step 3: ส่ง OTA_END และรอ OTA_STATUS_DONE
+  OtaEndPacket endPkt = {};
+  endPkt.msg_type = MSG_TYPE_OTA_END;
+  endPkt.session_id = sessionId;
+  endPkt.total_size = (uint32_t)fwSize;
+
+  for (int attempt = 1; attempt <= 5; attempt++) {
+    esp_now_send(targetMac, (uint8_t*)&endPkt, sizeof(endPkt));
+    if (waitForNodeOtaAck(targetMac, sessionId, OTA_CHUNK_CTRL_INDEX, 3000UL, ack)) {
+      if (ack.status == OTA_STATUS_DONE) {
+        unsigned long elapsedSec = (millis() - startTime) / 1000UL;
+        systemLog("INFO", "[OTA-A] SUCCESS for " + nodeId + " (" + String(fwSize) + "B in " +
+                          String(elapsedSec) + "s, retries=" + String(totalRetries) + ")! Node rebooting...");
+        return true;
+      }
+      systemLog("ERROR", "[OTA-A] Finalize failed on " + nodeId + ": " + otaStatusToStr(ack.status));
+      return false;
+    }
+  }
+
+  systemLog("WARN", "[OTA-A] No DONE ACK from " + nodeId + " after OTA_END");
+  return false;
+}
+
+// 3. โหมดสำรอง/เร่งด่วน (Mode B): เปิด SoftAP ชั่วคราวบนช่องเดิม + HTTP Server สตรีมจาก PSRAM
+bool runNodeOtaModeB(const String& nodeId, const uint8_t targetMac[6],
+                     const uint8_t* fwBuf, size_t fwSize,
+                     const String& targetVer, const String& md5Hex, uint16_t sessionId) {
+  ensureEspNowPeer(targetMac);
+
+  uint32_t chipTail = (uint32_t)(ESP.getEfuseMac() & 0xFFFFFF);
+  String apSsid = "SC-OTA-" + String(chipTail, HEX);
+  apSsid.toUpperCase();
+  String apPass = "scota" + String(1000 + (sessionId % 9000)); // ยาว 9 ตัวอักษร (WPA2)
+  String otaPath = "/ota/node.bin";
+  int staChannel = WiFi.channel();
+  if (staChannel < 1 || staChannel > 13) staChannel = 1;
+
+  systemLog("INFO", "[OTA-B] Starting SoftAP HTTP OTA for " + nodeId +
+                    " (SSID:" + apSsid + ", Ch:" + String(staChannel) + ", Port:" + String(NODE_OTA_HTTP_PORT) + ")");
+
+  // เปิด SoftAP บนช่องเดียวกับ STA เพื่อไม่ให้ Wi-Fi และ MQTT หลุด
+  WiFi.mode(WIFI_AP_STA);
+  if (!WiFi.softAP(apSsid.c_str(), apPass.c_str(), staChannel, 0, 2)) {
+    systemLog("ERROR", "[OTA-B] Failed to start SoftAP");
+    return false;
+  }
+  delay(300);
+
+  WebServer otaHttpServer(NODE_OTA_HTTP_PORT);
+  bool httpClientStarted = false;
+  bool httpServedOk = false;
+
+  otaHttpServer.on(otaPath.c_str(), HTTP_GET, [&]() {
+    httpClientStarted = true;
+    Serial.printf("[OTA-B] Node connected & downloading %s (%u bytes)...\n",
+                  otaPath.c_str(), (unsigned int)fwSize);
+
+    otaHttpServer.sendHeader("Connection", "close");
+    otaHttpServer.setContentLength(fwSize);
+    otaHttpServer.send(200, "application/octet-stream", "");
+
+    WiFiClient client = otaHttpServer.client();
+    size_t sent = 0;
+    const size_t blockSize = 4096;
+    int lastPct = -1;
+    unsigned long lastWriteMs = millis();
+
+    while (sent < fwSize && client.connected()) {
+      esp_task_wdt_reset();
+      size_t toWrite = (fwSize - sent > blockSize) ? blockSize : (fwSize - sent);
+      size_t w = client.write(fwBuf + sent, toWrite);
+      if (w > 0) {
+        sent += w;
+        lastWriteMs = millis();
+        int pct = (int)((sent * 100ULL) / fwSize);
+        if (pct >= lastPct + 25 || pct == 100) {
+          lastPct = (pct / 25) * 25;
+          Serial.printf("[OTA-B] Serving: %d%% (%u / %u bytes)\n", pct, (unsigned int)sent, (unsigned int)fwSize);
+        }
+      } else {
+        if (millis() - lastWriteMs >= 10000UL) break;
+        delay(5);
+      }
+    }
+    client.flush();
+    delay(250);
+
+    if (sent == fwSize) {
+      httpServedOk = true;
+      Serial.printf("[OTA-B] Served %u / %u bytes completely!\n", (unsigned int)sent, (unsigned int)fwSize);
+    } else {
+      Serial.printf("[OTA-B] Transfer incomplete (%u / %u bytes)\n", (unsigned int)sent, (unsigned int)fwSize);
+    }
+  });
+
+  otaHttpServer.begin();
+
+  // ส่ง OtaHttpTriggerPacket ผ่าน ESP-NOW ให้ Node เกาะ SoftAP
+  OtaHttpTriggerPacket trig = {};
+  trig.msg_type = MSG_TYPE_OTA_HTTP_TRIGGER;
+  trig.session_id = sessionId;
+  trig.total_size = (uint32_t)fwSize;
+  trig.port = NODE_OTA_HTTP_PORT;
+  strncpy(trig.ssid, apSsid.c_str(), sizeof(trig.ssid) - 1);
+  strncpy(trig.password, apPass.c_str(), sizeof(trig.password) - 1);
+  strncpy(trig.path, otaPath.c_str(), sizeof(trig.path) - 1);
+  strncpy(trig.version, targetVer.c_str(), sizeof(trig.version) - 1);
+  strncpy(trig.md5, md5Hex.c_str(), sizeof(trig.md5) - 1);
+
+  bool trigAcked = false;
+  OtaAckPacket ack = {};
+  for (int attempt = 1; attempt <= 5; attempt++) {
+    esp_now_send(targetMac, (uint8_t*)&trig, sizeof(trig));
+    if (waitForNodeOtaAck(targetMac, sessionId, OTA_CHUNK_CTRL_INDEX, 1200UL, ack)) {
+      if (ack.status == OTA_STATUS_READY) {
+        trigAcked = true;
+        break;
+      }
+      systemLog("ERROR", "[OTA-B] Node rejected HTTP_TRIGGER: " + otaStatusToStr(ack.status));
+      otaHttpServer.stop();
+      WiFi.softAPdisconnect(true);
+      return false;
+    }
+    Serial.printf("[OTA-B] Waiting HTTP_TRIGGER ACK retry %d/5...\n", attempt);
+  }
+
+  if (!trigAcked) {
+    systemLog("ERROR", "[OTA-B] No READY ACK from " + nodeId + " for HTTP_TRIGGER");
+    otaHttpServer.stop();
+    WiFi.softAPdisconnect(true);
+    return false;
+  }
+
+  // รอ Node เชื่อม SoftAP และดึงไฟล์ .bin จนครบ (สูงสุด 45 วินาที)
+  unsigned long waitStart = millis();
+  bool nodeFailed = false;
+
+  while (millis() - waitStart < NODE_OTA_HTTP_WAIT_MS) {
+    esp_task_wdt_reset();
+    otaHttpServer.handleClient();
+    if (mqtt.connected()) mqtt.loop();
+
+    if (httpServedOk) break;
+
+    EspNowMessage qMsg;
+    if (xQueueReceive(espNowQueue, &qMsg, 0) == pdTRUE) {
+      if (qMsg.data[0] == MSG_TYPE_OTA_ACK && qMsg.len == sizeof(OtaAckPacket) &&
+          memcmp(qMsg.mac, targetMac, 6) == 0) {
+        OtaAckPacket errAck;
+        memcpy(&errAck, qMsg.data, sizeof(OtaAckPacket));
+        if (errAck.session_id == sessionId && errAck.status == OTA_STATUS_ERR_HTTP) {
+          nodeFailed = true;
+          break;
+        }
+      } else {
+        processEspNowData(qMsg.mac, qMsg.data, qMsg.len);
+      }
+    }
+    delay(5);
+  }
+
+  otaHttpServer.stop();
+  WiFi.softAPdisconnect(true);
+
+  if (httpServedOk) {
+    unsigned long elapsedSec = (millis() - waitStart) / 1000UL;
+    systemLog("INFO", "[OTA-B] SUCCESS for " + nodeId + " (" + String(fwSize) + "B served in " +
+                      String(elapsedSec) + "s)! Node rebooting...");
+    return true;
+  }
+
+  if (nodeFailed) {
+    systemLog("ERROR", "[OTA-B] Node reported HTTP download error and restored ESP-NOW");
+  } else if (httpClientStarted) {
+    systemLog("ERROR", "[OTA-B] HTTP transfer did not complete within timeout");
+  } else {
+    systemLog("ERROR", "[OTA-B] Node did not connect to SoftAP within 45s");
+  }
+  return false;
+}
+
+// ตัวประสานหลักของ Node OTA เฟส 3
+void performNodeOta() {
+  otaInProgress = true;
+
+  String nodeId      = pendingNodeOtaId;
+  String url         = pendingNodeOtaUrl;
+  String targetVer   = pendingNodeOtaVersion;
+  String expectedMd5 = pendingNodeOtaMd5;
+  String mode        = pendingNodeOtaMode;
+  mode.toLowerCase();
+
+  pendingNodeOta        = false;
+  pendingNodeOtaId      = "";
+  pendingNodeOtaUrl     = "";
+  pendingNodeOtaVersion = "";
+  pendingNodeOtaMd5     = "";
+  pendingNodeOtaMode    = "auto";
+
+  if (url.length() == 0 || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+    systemLog("ERROR", "[OTA-Node] Invalid URL for " + nodeId);
+    otaInProgress = false;
+    return;
+  }
+
+  uint8_t targetMac[6];
+  if (!findNodeMAC(nodeId, targetMac)) {
+    systemLog("WARN", "[OTA-Node] Skipped " + nodeId + " (MAC not registered on " + gateway_id + ")");
+    otaInProgress = false;
+    return;
+  }
+
+  systemLog("INFO", "[OTA-Node] Staging firmware in PSRAM for " + nodeId +
+                    " (Mode:" + mode + ", Target:" + (targetVer.length() > 0 ? targetVer : String("latest")) + ")");
+  if (mqtt.connected()) mqtt.loop();
+
+  size_t fwSize = 0;
+  String computedMd5 = "";
+  String dlErr = "";
+  uint8_t* fwBuf = downloadFirmwareToPsram(url, expectedMd5, fwSize, computedMd5, dlErr);
+
+  if (!fwBuf) {
+    systemLog("ERROR", "[OTA-Node] PSRAM staging failed for " + nodeId + ": " + dlErr);
+    otaInProgress = false;
+    return;
+  }
+
+  systemLog("INFO", "[OTA-Node] PSRAM ready (" + String(fwSize) + "B, MD5:" + computedMd5 + ")");
+
+  uint16_t sessionId = (uint16_t)((millis() & 0xFFFE) | 1);
+  bool success = false;
+
+  if (mode == "http") {
+    success = runNodeOtaModeB(nodeId, targetMac, fwBuf, fwSize, targetVer, computedMd5, sessionId);
+  } else if (mode == "espnow") {
+    success = runNodeOtaModeA(nodeId, targetMac, fwBuf, fwSize, targetVer, computedMd5, sessionId);
+  } else {
+    // mode == "auto": ทำ Mode A (ESP-NOW) เป็นหลัก และ Auto-Fallback ไป Mode B (SoftAP HTTP) เมื่อพลาด
+    success = runNodeOtaModeA(nodeId, targetMac, fwBuf, fwSize, targetVer, computedMd5, sessionId);
+    if (!success) {
+      systemLog("WARN", "[OTA-Node] Mode A failed for " + nodeId + " -> Auto-Fallback to Mode B (SoftAP HTTP)!");
+      delay(800);
+      uint16_t fallbackSession = (uint16_t)(((sessionId + 2) & 0xFFFE) | 1);
+      success = runNodeOtaModeB(nodeId, targetMac, fwBuf, fwSize, targetVer, computedMd5, fallbackSession);
+    }
+  }
+
+  free(fwBuf);
+  Serial.printf("[OTA-Node] Freed PSRAM staging buffer (Free PSRAM: %.2f MB)\n",
+                ESP.getFreePsram() / (1024.0f * 1024.0f));
+
+  if (!success) {
+    systemLog("ERROR", "[OTA-Node] Update FAILED for " + nodeId);
   }
 
   otaInProgress = false;
@@ -614,18 +1190,18 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   payloadStr.reserve(length + 1);
   for (unsigned int i = 0; i < length; i++) payloadStr += (char)payload[i];
 
-  // --- 1. คำสั่ง Gateway Self-OTA ---
+  // --- 1. คำสั่ง Gateway Self-OTA (เฟส 2) ---
   String gwOtaTopic = PREFIX + "/gateways/" + gateway_id + "/ota";
   if (topicStr == gwOtaTopic) {
-    if (otaInProgress || pendingGatewayOta) {
-      systemLog("WARN", "[OTA] Update already in progress -> ignoring duplicate request");
+    if (otaInProgress || pendingGatewayOta || pendingNodeOta) {
+      systemLog("WARN", "[OTA-GW] Another OTA task is already running -> ignored");
       return;
     }
 
     StaticJsonDocument<768> doc;
     DeserializationError err = deserializeJson(doc, payloadStr);
     if (err) {
-      systemLog("ERROR", "[OTA] Invalid OTA JSON payload: " + String(err.c_str()));
+      systemLog("ERROR", "[OTA-GW] Invalid OTA JSON payload: " + String(err.c_str()));
       return;
     }
 
@@ -636,12 +1212,12 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     pendingOtaForce   = obj["force"] | false;
     pendingGatewayOta = true;
 
-    systemLog("INFO", "[MQTT -> Gateway] Rx: OTA command queued (Target: " +
+    systemLog("INFO", "[MQTT -> Gateway] Rx: Gateway Self-OTA queued (Target: " +
                       (pendingOtaVersion.length() > 0 ? pendingOtaVersion : String("latest")) + ")");
     return;
   }
 
-  // --- 2. คำสั่ง Config / Command สำหรับ Built-in และ External Nodes ---
+  // --- 2. คำสั่ง Config / Command / OTA สำหรับ Nodes ---
   int lastSlash = topicStr.lastIndexOf('/');
   int secondLastSlash = topicStr.lastIndexOf('/', lastSlash - 1);
 
@@ -649,6 +1225,48 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     String device_id = topicStr.substring(secondLastSlash + 1, lastSlash);
     String endpoint = topicStr.substring(lastSlash + 1);
 
+    // --- 2.1 คำสั่ง Node OTA (เฟส 3) ---
+    if (endpoint == "ota") {
+      StaticJsonDocument<768> doc;
+      DeserializationError err = deserializeJson(doc, payloadStr);
+      if (err) {
+        systemLog("ERROR", "[OTA-Node] Invalid OTA JSON for " + device_id + ": " + String(err.c_str()));
+        return;
+      }
+
+      JsonObject obj = doc.containsKey("payload") ? doc["payload"].as<JsonObject>() : doc.as<JsonObject>();
+      String targetGw = obj["gateway_id"] | "";
+      if (targetGw.length() > 0 && targetGw != gateway_id) {
+        return; // คำสั่งระบุถึง Gateway ตัวอื่น
+      }
+
+      uint8_t checkMac[6];
+      if (!findNodeMAC(device_id, checkMac)) {
+        // โหนดไม่ได้เกาะอยู่กับ Gateway ตัวนี้ (ข้ามเงียบ ๆ หากไม่ได้ระบุ gateway_id ตรง)
+        if (targetGw == gateway_id) {
+          systemLog("WARN", "[OTA-Node] MAC not found for " + device_id + " on " + gateway_id);
+        }
+        return;
+      }
+
+      if (otaInProgress || pendingGatewayOta || pendingNodeOta) {
+        systemLog("WARN", "[OTA-Node] Gateway busy with another OTA -> ignored request for " + device_id);
+        return;
+      }
+
+      pendingNodeOtaId      = device_id;
+      pendingNodeOtaUrl     = obj["url"] | "";
+      pendingNodeOtaVersion = obj["version"] | "";
+      pendingNodeOtaMd5     = obj["md5"] | "";
+      pendingNodeOtaMode    = obj["mode"] | "auto";
+      pendingNodeOta        = true;
+
+      systemLog("INFO", "[MQTT -> Gateway] Rx: Node OTA queued for " + device_id +
+                        " (Mode:" + pendingNodeOtaMode + ")");
+      return;
+    }
+
+    // --- 2.2 Built-in Virtual Nodes ---
     int vNodeIndex = -1;
     for (int i = 0; i < vNodeCount; i++) {
       if (device_id == (gateway_id + vNodes[i].suffix)) {
@@ -732,23 +1350,12 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       return;
     }
 
-    // --- ส่วนการส่งต่อไปยัง External Node ด้วย ESP-NOW ---
+    // --- 2.3 ส่งต่อ Config / Command ไปยัง External Node ด้วย ESP-NOW ---
     systemLog("INFO", "[MQTT -> Gateway] Rx: " + endpoint + " from Platform for " + device_id);
 
-    uint8_t* targetMac = nullptr;
-    for (int i = 0; i < nodeCount; i++) {
-      if (nodes[i].device_id == device_id) {
-        targetMac = nodes[i].mac;
-        break;
-      }
-    }
-
-    if (targetMac != nullptr) {
-      esp_now_peer_info_t peerInfo = {};
-      memcpy(peerInfo.peer_addr, targetMac, 6);
-      peerInfo.channel = 0;
-      peerInfo.encrypt = false;
-      if (!esp_now_is_peer_exist(targetMac)) esp_now_add_peer(&peerInfo);
+    uint8_t targetMac[6];
+    if (findNodeMAC(device_id, targetMac)) {
+      ensureEspNowPeer(targetMac);
 
       StaticJsonDocument<512> doc;
       deserializeJson(doc, payloadStr);
@@ -823,17 +1430,11 @@ void OnDataRecv(const uint8_t * mac, const uint8_t *incomingData, int len) {
 void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len) {
   uint8_t msgType = incomingData[0];
 
-  // ตอบ LOCAL_ACK ทันทีเป็นอันดับแรกก่อนทำงานกับ MQTT
+  // ตอบ LOCAL_ACK แบบ 2 bytes (แนบช่องจริงของ Gateway แก้ปัญหา Node ล็อกช่อง n-1)
   if (msgType == MSG_TYPE_METADATA && len == sizeof(MetadataPacket)) {
-    if (!esp_now_is_peer_exist(mac)) {
-      esp_now_peer_info_t peerInfo = {};
-      memcpy(peerInfo.peer_addr, mac, 6);
-      peerInfo.channel = 0;
-      peerInfo.encrypt = false;
-      esp_now_add_peer(&peerInfo);
-    }
-    uint8_t ack_msg = MSG_TYPE_LOCAL_ACK;
-    esp_now_send(mac, &ack_msg, 1);
+    ensureEspNowPeer(mac);
+    uint8_t ack_msg[2] = { MSG_TYPE_LOCAL_ACK, (uint8_t)WiFi.channel() };
+    esp_now_send(mac, ack_msg, sizeof(ack_msg));
   }
 
   StaticJsonDocument<512> doc;
@@ -873,7 +1474,8 @@ void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len
     payload["firmware_version"] = String(pkt->firmware_version);
     doc["type"] = "metadata";
     topicType = "metadata";
-    systemLog("INFO", "[ESP-NOW -> Gateway] Rx: METADATA from " + device_id_str + " (LOCAL_ACK sent)");
+    systemLog("INFO", "[ESP-NOW -> Gateway] Rx: METADATA from " + device_id_str +
+                      " (FW:" + String(pkt->firmware_version) + ", LOCAL_ACK Ch:" + String(WiFi.channel()) + ")");
   } else {
     return;
   }
@@ -954,6 +1556,7 @@ void handleNetworkRecovery(unsigned long now) {
 
         mqtt.subscribe((PREFIX + "/nodes/+/config").c_str());
         mqtt.subscribe((PREFIX + "/nodes/+/command").c_str());
+        mqtt.subscribe((PREFIX + "/nodes/+/ota").c_str());
         mqtt.subscribe((PREFIX + "/gateways/" + gateway_id + "/ota").c_str());
       } else {
         Serial.print(" FAILED, rc=");
@@ -1101,20 +1704,26 @@ void loop() {
   // 1. ดูแลการเชื่อมต่อ Wi-Fi และ MQTT แบบไม่บล็อก
   handleNetworkRecovery(now);
 
-  // 2. ทำงาน Gateway Self-OTA เมื่อได้รับคำสั่งจาก MQTT
+  // 2. ทำงาน Gateway Self-OTA (เฟส 2)
   if (pendingGatewayOta && WiFi.status() == WL_CONNECTED) {
     performGatewaySelfOta();
     return;
   }
 
-  // 3. เคลียร์คิว ESP-NOW ทั้งหมดทันที
+  // 3. ทำงาน Hybrid Node OTA (เฟส 3)
+  if (pendingNodeOta && WiFi.status() == WL_CONNECTED) {
+    performNodeOta();
+    return;
+  }
+
+  // 4. เคลียร์คิว ESP-NOW ทั้งหมดทันที
   EspNowMessage qMsg;
   while (xQueueReceive(espNowQueue, &qMsg, 0) == pdTRUE) {
     processEspNowData(qMsg.mac, qMsg.data, qMsg.len);
     esp_task_wdt_reset();
   }
 
-  // 4. ส่ง Heartbeat ของ Virtual Nodes เมื่อ MQTT ออนไลน์
+  // 5. ส่ง Heartbeat ของ Virtual Nodes เมื่อ MQTT ออนไลน์
   if (mqtt.connected()) {
     for (int i = 0; i < vNodeCount; i++) {
       unsigned long intervalMs = (unsigned long)vNodes[i].telemetry_interval * 1000UL;
