@@ -549,11 +549,35 @@ def seed_default_admin():
     finally:
         db.close()
 
+def seed_default_developer():
+    db = SessionLocal()
+    try:
+        if db.query(User).filter(User.role == "developer").count() == 0:
+            default_dev_user = os.getenv("DEFAULT_DEV_USER", "developer").strip()
+            default_dev_pass = os.getenv("DEFAULT_DEV_PASSWORD", "dev1234")
+            if not default_dev_user:
+                return
+            if db.query(User).filter(User.username == default_dev_user).first():
+                print(f"[Auth] Skipped seeding developer: username '{default_dev_user}' already exists")
+                return
+            db.add(User(
+                username=default_dev_user,
+                full_name="Firmware Developer",
+                hashed_password=hash_password(default_dev_pass),
+                role="developer",
+                is_active=True,
+            ))
+            db.commit()
+            print(f"[Auth] Seeded default developer user: '{default_dev_user}'")
+    finally:
+        db.close()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     seed_default_admin()
+    seed_default_developer()
     threading.Thread(target=start_mqtt, daemon=True).start()
     scheduler = BackgroundScheduler()
     scheduler.add_job(check_schedules_and_trigger, 'cron', minute='*')

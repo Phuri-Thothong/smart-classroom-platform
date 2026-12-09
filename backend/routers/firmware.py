@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import FirmwareRelease, SystemLog, User
 from schemas import FirmwareReleaseResponse
-from auth import get_current_user, require_admin
+from auth import require_developer, require_ota_operator
 import supabase_storage
 
 router = APIRouter(prefix="/firmware", tags=["Firmware Registry"])
@@ -18,7 +18,7 @@ FORBIDDEN_NAME_TOKENS = (".merged.", "_flashed", "bootloader", "partitions", "bo
 
 
 @router.get("/status")
-def get_firmware_storage_status(_: User = Depends(get_current_user)):
+def get_firmware_storage_status(_: User = Depends(require_ota_operator)):
     return {
         "storage_configured": supabase_storage.is_storage_configured(),
         "bucket": supabase_storage.SUPABASE_FIRMWARE_BUCKET,
@@ -31,7 +31,7 @@ def list_firmware_releases(
     target_type: Optional[Literal["gateway", "node"]] = None,
     device_type: Optional[str] = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_ota_operator),
 ):
     query = db.query(FirmwareRelease)
     if target_type:
@@ -52,7 +52,7 @@ async def upload_firmware_release(
     version: str = Form(...),
     release_notes: Optional[str] = Form(default=""),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    developer: User = Depends(require_developer),
 ):
     clean_version = version.strip()
     if not clean_version or len(clean_version) > 32:
@@ -126,7 +126,7 @@ async def upload_firmware_release(
         file_size=file_size,
         md5=md5_hex,
         release_notes=(release_notes or "").strip() or None,
-        uploaded_by=admin.username,
+        uploaded_by=developer.username,
     )
     db.add(release)
     db.add(
@@ -134,7 +134,7 @@ async def upload_firmware_release(
             source="MANUAL",
             log_type="INFO",
             message=(
-                f"Admin '{admin.username}' uploaded firmware {target_type}/{clean_device_type} "
+                f"Developer '{developer.username}' uploaded firmware {target_type}/{clean_device_type} "
                 f"v{clean_version} ({file_size:,}B, MD5:{md5_hex[:8]}...)"
             ),
         )
@@ -148,7 +148,7 @@ async def upload_firmware_release(
 def delete_firmware_release(
     release_id: int,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    developer: User = Depends(require_developer),
 ):
     release = db.query(FirmwareRelease).filter(FirmwareRelease.id == release_id).first()
     if not release:
@@ -162,7 +162,7 @@ def delete_firmware_release(
         SystemLog(
             source="MANUAL",
             log_type="WARN",
-            message=f"Admin '{admin.username}' deleted firmware release {label}",
+            message=f"Developer '{developer.username}' deleted firmware release {label}",
         )
     )
     db.commit()

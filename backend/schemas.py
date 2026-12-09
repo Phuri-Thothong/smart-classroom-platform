@@ -104,6 +104,7 @@ class NodeOtaRequest(BaseModel):
     md5: Optional[str] = Field(default="", max_length=32)
     mode: Literal["auto", "espnow", "http"] = "auto"
     gateway_id: Optional[str] = Field(default=None, max_length=64)
+    force: bool = False
 
     @field_validator("url")
     @classmethod
@@ -177,3 +178,4 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+        

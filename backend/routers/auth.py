@@ -81,6 +81,12 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if user.role == "developer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Developer accounts are provisioned via server configuration and cannot be modified by Admin",
+        )
+
     if user.id == admin.id:
         if body.role is not None and body.role != "admin":
             raise HTTPException(status_code=400, detail="You cannot remove your own admin role")
@@ -115,6 +121,13 @@ def delete_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role == "developer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Developer accounts are protected and cannot be deleted by Admin",
+        )
+
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="You cannot delete your own account")
 

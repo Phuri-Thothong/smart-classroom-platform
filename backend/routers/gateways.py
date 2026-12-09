@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Node, SystemLog, User, FirmwareRelease
 from schemas import GatewayOtaRequest
-from auth import get_current_user, require_admin
+from auth import get_current_user, require_ota_operator
 import mqtt_shared
 import supabase_storage
 
@@ -27,7 +27,7 @@ def get_ota_progress(_: User = Depends(get_current_user)):
 def clear_ota_progress(
     target_type: Literal["gateway", "node"],
     target_id: str,
-    _: User = Depends(require_admin),
+    _: User = Depends(require_ota_operator),
 ):
     mqtt_shared.dismiss_ota_job(target_type, target_id.strip())
     return {"status": "dismissed"}
@@ -38,11 +38,17 @@ def trigger_gateway_ota(
     gateway_id: str,
     req: GatewayOtaRequest,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    operator: User = Depends(require_ota_operator),
 ):
     gw_id = gateway_id.strip()
     if not gw_id:
         raise HTTPException(status_code=400, detail="Invalid gateway_id")
+
+    if req.firmware_id is None and operator.role != "developer":
+        raise HTTPException(
+            status_code=403,
+            detail="Only Developer role can trigger OTA via Custom URL. Please select a verified release from the Firmware Registry.",
+        )
 
     if not mqtt_shared.mqtt_client:
         raise HTTPException(status_code=503, detail="MQTT broker is not connected")
@@ -92,11 +98,12 @@ def trigger_gateway_ota(
 
     ver_label = resolved_version or "latest"
     src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
+    actor_label = operator.role.capitalize()
     db.add(
         SystemLog(
             source="MANUAL",
             log_type="ACTION",
-            message=f"Admin '{admin.username}' triggered Gateway OTA for {gw_id} (target: {ver_label}, source: {src_note})",
+            message=f"{actor_label} '{operator.username}' triggered Gateway OTA for {gw_id} (target: {ver_label}, source: {src_note})",
         )
     )
     db.commit()

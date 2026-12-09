@@ -82,3 +82,21 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
             detail="Admin privileges required",
         )
     return current_user
+
+
+def require_developer(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != "developer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Developer privileges required",
+        )
+    return current_user
+
+
+def require_ota_operator(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role not in ("admin", "developer"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin or Developer privileges required for OTA operations",
+        )
+    return current_user

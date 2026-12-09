@@ -13,7 +13,7 @@ from database import get_db
 from models import Node, Telemetry, SystemLog, User, FirmwareRelease
 import supabase_storage
 from schemas import DeviceConfig, NodeOtaRequest
-from auth import get_current_user, require_admin
+from auth import get_current_user, require_admin, require_ota_operator
 import mqtt_shared
 from dotenv import load_dotenv
 
@@ -385,13 +385,23 @@ def factory_reset_device_api(device_id: str, db: Session = Depends(get_db), admi
     db.commit()
     return {"status": "success"}
 
+def _normalize_version(ver: str | None) -> str:
+    return (ver or "").strip().lstrip("vV").lower()
+
+
 @router.post("/{device_id}/ota")
 def trigger_node_ota(
     device_id: str,
     req: NodeOtaRequest,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    operator: User = Depends(require_ota_operator),
 ):
+    if req.firmware_id is None and operator.role != "developer":
+        raise HTTPException(
+            status_code=403,
+            detail="Only Developer role can trigger OTA via Custom URL. Please select a verified release from the Firmware Registry.",
+        )
+
     node = db.query(Node).filter(Node.node_id == device_id).first()
     if not node:
         raise HTTPException(status_code=404, detail="Device not found")
@@ -421,6 +431,7 @@ def trigger_node_ota(
     resolved_version = req.version or ""
     resolved_md5 = req.md5 or ""
     source_mode = "custom_url"
+    release = None
 
     if req.firmware_id is not None:
         release = db.query(FirmwareRelease).filter(FirmwareRelease.id == req.firmware_id).first()
@@ -437,10 +448,21 @@ def trigger_node_ota(
                 detail=f"Firmware type mismatch: release is for '{rel_dt}', but target node is '{node_dt}'",
             )
 
-        resolved_url = supabase_storage.create_signed_download_url(release.storage_path)
         resolved_version = release.version
         resolved_md5 = release.md5
         source_mode = "registry"
+
+    # ป้องกันแฟลชทับเวอร์ชันเดิมโดยไม่ได้ตั้งใจ (ต้องส่ง force=true หากต้องการแฟลชซ้ำ)
+    current_ver_norm = _normalize_version(node.firmware_version)
+    target_ver_norm = _normalize_version(resolved_version)
+    if not req.force and current_ver_norm and target_ver_norm and current_ver_norm == target_ver_norm:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Node '{device_id}' is already running firmware v{node.firmware_version}. Enable 'force' to re-flash the same version.",
+        )
+
+    if release is not None:
+        resolved_url = supabase_storage.create_signed_download_url(release.storage_path)
 
     payload = {
         "device_id": device_id,
@@ -453,8 +475,6 @@ def trigger_node_ota(
     topic = mqtt_shared.MQTT_NODE_OTA_TOPIC.format(device_id)
     mqtt_shared.mqtt_client.publish(topic, json.dumps({"type": "ota", "payload": payload}))
 
-    ver_label = resolved_version or "latest"
-    src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
     job = mqtt_shared.upsert_ota_job(
         target_type="node",
         target_id=device_id,
@@ -466,13 +486,18 @@ def trigger_node_ota(
         version=resolved_version,
         target_name=node.device_name or device_id,
     )
+
+    ver_label = resolved_version or "latest"
+    src_note = f"registry #{req.firmware_id}" if source_mode == "registry" else "custom URL"
+    force_note = ", force" if req.force else ""
+    actor_label = operator.role.capitalize()
     db.add(
         SystemLog(
             source="MANUAL",
             log_type="ACTION",
             message=(
-                f"Admin '{admin.username}' triggered Node OTA for {device_id} "
-                f"via {target_gw} (mode: {req.mode}, target: {ver_label}, source: {src_note})"
+                f"{actor_label} '{operator.username}' triggered Node OTA for {device_id} "
+                f"via {target_gw} (mode: {req.mode}, target: {ver_label}, source: {src_note}{force_note})"
             ),
         )
     )
@@ -488,6 +513,7 @@ def trigger_node_ota(
         "mode": req.mode,
         "version": resolved_version,
         "md5": resolved_md5,
+        "force": req.force,
         "topic": topic,
         "job": job,
     }
