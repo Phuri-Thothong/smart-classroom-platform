@@ -11,7 +11,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm.attributes import flag_modified
 from database import get_db
 from models import Node, Telemetry, SystemLog, User
-from schemas import DeviceConfig
+from schemas import DeviceConfig, NodeOtaRequest
 from auth import get_current_user, require_admin
 import mqtt_shared
 from dotenv import load_dotenv
@@ -90,6 +90,7 @@ def get_devices(db: Session = Depends(get_db), _: User = Depends(get_current_use
             "gateway_id": node.gateway_id,
             "device_type": node.device_type,
             "device_name": node.device_name,
+            "firmware_version": getattr(node, "firmware_version", None) or caps.get("firmware_version"),
             "status": node.status,
             "sampling_interval": caps.get("sampling_interval", 5),
             "telemetry_interval": tel_interval,
@@ -382,3 +383,69 @@ def factory_reset_device_api(device_id: str, db: Session = Depends(get_db), admi
     mqtt_shared.node_last_telemetry.pop(device_id, None)
     db.commit()
     return {"status": "success"}
+
+@router.post("/{device_id}/ota")
+def trigger_node_ota(
+    device_id: str,
+    req: NodeOtaRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    node = db.query(Node).filter(Node.node_id == device_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    if node.status == "rejected":
+        raise HTTPException(status_code=400, detail="Cannot trigger OTA for a rejected device")
+
+    target_gw = req.gateway_id or node.gateway_id
+    if not target_gw:
+        raise HTTPException(status_code=400, detail="No gateway associated with this device")
+
+    # Built-in Virtual Nodes (-L, -A) รันเฟิร์มแวร์เดียวกับตัว Gateway เอง
+    if device_id.startswith(f"{target_gw}-"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Built-in virtual node '{device_id}' shares Gateway firmware. Trigger Gateway OTA on '{target_gw}' instead.",
+        )
+
+    if not mqtt_shared.mqtt_client:
+        raise HTTPException(status_code=503, detail="MQTT broker is not connected")
+
+    gw_status = mqtt_shared.gateway_statuses.get(target_gw, "offline")
+    if gw_status != "online":
+        raise HTTPException(status_code=409, detail=f"Gateway '{target_gw}' is currently offline")
+
+    payload = {
+        "device_id": device_id,
+        "gateway_id": target_gw,
+        "url": req.url,
+        "version": req.version,
+        "md5": req.md5,
+        "mode": req.mode,
+    }
+    topic = mqtt_shared.MQTT_NODE_OTA_TOPIC.format(device_id)
+    mqtt_shared.mqtt_client.publish(topic, json.dumps({"type": "ota", "payload": payload}))
+
+    ver_label = req.version or "latest"
+    db.add(
+        SystemLog(
+            source="MANUAL",
+            log_type="ACTION",
+            message=(
+                f"Admin '{admin.username}' triggered Node OTA for {device_id} "
+                f"via {target_gw} (mode: {req.mode}, target: {ver_label})"
+            ),
+        )
+    )
+    db.commit()
+
+    return {
+        "status": "queued",
+        "target_type": "node",
+        "device_id": device_id,
+        "gateway_id": target_gw,
+        "mode": req.mode,
+        "topic": topic,
+        "payload": payload,
+    }
