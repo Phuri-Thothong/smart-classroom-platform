@@ -758,10 +758,9 @@ export default function DashboardTab({
                                 <span className="italic text-amber-600">{t('dashboard.unassigned')}</span>
                               )}
                               {device.firmware_version && (
-                                <>
-                                  <span>•</span>
-                                  <span className="font-mono text-indigo-500">v{device.firmware_version}</span>
-                                </>
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-mono text-[10px] font-medium leading-none">
+                                  v{device.firmware_version}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -818,9 +817,9 @@ export default function DashboardTab({
                                 <button
                                   type="button"
                                   onClick={() => onOpenOta?.({ type: 'node', device })}
-                                  disabled={!isGwOnline}
-                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
-                                  title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                  disabled={!isGwOnline || isOffline}
+                                  className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
+                                  title={!isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
                                 >
                                   <Upload size={16} />
                                 </button>
@@ -941,9 +940,9 @@ export default function DashboardTab({
                                     <button
                                       type="button"
                                       onClick={() => onOpenOta?.({ type: 'node', device })}
-                                      disabled={!isGwOnline}
-                                      className={`p-1.5 rounded-md transition-colors ${!isGwOnline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
-                                      title={isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                      disabled={!isGwOnline || isOffline}
+                                      className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
+                                      title={!isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
                                     >
                                       <Upload size={16} />
                                     </button>
