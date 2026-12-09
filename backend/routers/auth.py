@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, SystemLog
-from schemas import LoginRequest, UserCreate, UserUpdate, UserResponse
+from schemas import LoginRequest, ChangePasswordRequest, UserCreate, UserUpdate, UserResponse
 from auth import hash_password, verify_password, create_access_token, get_current_user, require_admin
 
 router = APIRouter(tags=["Auth & Users"])
@@ -35,6 +35,33 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
 @router.get("/auth/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.post("/auth/change-password")
+def change_own_password(
+    body: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(body.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    if body.current_password == body.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from the current password",
+        )
+
+    current_user.hashed_password = hash_password(body.new_password)
+    db.add(SystemLog(
+        source="SYSTEM",
+        log_type="INFO",
+        message=f"User '{current_user.username}' ({current_user.role}) changed their own password",
+    ))
+    db.commit()
+    return {"status": "success", "message": "Password changed successfully"}
 
 
 @router.get("/users", response_model=List[UserResponse])
