@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.3.1-S3"
+#define GW_FIRMWARE_VERSION "1.3.2-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -380,10 +380,48 @@ struct NodeRecord { String device_id; uint8_t mac[6]; };
 NodeRecord nodes[15];
 int nodeCount = 0;
 
+void saveNodeTableToNvs() {
+  preferences.begin("gw_nodes", false);
+  preferences.putInt("count", nodeCount);
+  for (int i = 0; i < nodeCount; i++) {
+    String idKey = "id" + String(i);
+    String macKey = "m" + String(i);
+    preferences.putString(idKey.c_str(), nodes[i].device_id);
+    preferences.putBytes(macKey.c_str(), nodes[i].mac, 6);
+  }
+  preferences.end();
+}
+
+void loadNodeTableFromNvs() {
+  preferences.begin("gw_nodes", true);
+  int savedCount = preferences.getInt("count", 0);
+  if (savedCount < 0) savedCount = 0;
+  if (savedCount > 15) savedCount = 15;
+
+  nodeCount = 0;
+  for (int i = 0; i < savedCount; i++) {
+    String idKey = "id" + String(i);
+    String macKey = "m" + String(i);
+    String devId = preferences.getString(idKey.c_str(), "");
+    uint8_t macBuf[6] = {0};
+    size_t readBytes = preferences.getBytes(macKey.c_str(), macBuf, 6);
+    if (devId.length() > 0 && readBytes == 6) {
+      nodes[nodeCount].device_id = devId;
+      memcpy(nodes[nodeCount].mac, macBuf, 6);
+      nodeCount++;
+    }
+  }
+  preferences.end();
+  Serial.printf("[NVS] Restored %d cached node MAC(s) from flash\n", nodeCount);
+}
+
 void saveNodeMAC(String device_id, const uint8_t * mac_addr) {
   for (int i = 0; i < nodeCount; i++) {
     if (nodes[i].device_id == device_id) {
-      memcpy(nodes[i].mac, mac_addr, 6);
+      if (memcmp(nodes[i].mac, mac_addr, 6) != 0) {
+        memcpy(nodes[i].mac, mac_addr, 6);
+        saveNodeTableToNvs();
+      }
       return;
     }
   }
@@ -391,6 +429,7 @@ void saveNodeMAC(String device_id, const uint8_t * mac_addr) {
     nodes[nodeCount].device_id = device_id;
     memcpy(nodes[nodeCount].mac, mac_addr, 6);
     nodeCount++;
+    saveNodeTableToNvs();
   }
 }
 
@@ -537,9 +576,13 @@ void performGatewaySelfOta() {
     return;
   }
 
+  String safeLogUrl = url;
+  int qIdx = safeLogUrl.indexOf('?');
+  if (qIdx != -1) safeLogUrl = safeLogUrl.substring(0, qIdx) + "?token=***";
+
   systemLog("INFO", "[OTA-GW] Starting Self-OTA -> Target: " +
                     (targetVer.length() > 0 ? targetVer : String("unspecified")) +
-                    " | Slot: " + String(nextOta->label) + " | URL: " + url);
+                    " | Slot: " + String(nextOta->label) + " | URL: " + safeLogUrl);
   publishOtaProgress("gateway", gateway_id, "downloading", 5, "http", targetVer, "Connecting to server");
   delay(100);
 
@@ -1180,6 +1223,7 @@ void performNodeOta() {
 
   if (url.length() == 0 || (!url.startsWith("http://") && !url.startsWith("https://"))) {
     systemLog("ERROR", "[OTA-Node] Invalid URL for " + nodeId);
+    publishOtaProgress("node", nodeId, "failed", 0, mode, targetVer, "Invalid firmware URL", "error");
     otaInProgress = false;
     return;
   }
@@ -1187,13 +1231,14 @@ void performNodeOta() {
   uint8_t targetMac[6];
   if (!findNodeMAC(nodeId, targetMac)) {
     systemLog("WARN", "[OTA-Node] Skipped " + nodeId + " (MAC not registered on " + gateway_id + ")");
+    publishOtaProgress("node", nodeId, "failed", 0, mode, targetVer, "Node MAC not found on Gateway", "error");
     otaInProgress = false;
     return;
   }
 
   systemLog("INFO", "[OTA-Node] Staging firmware in PSRAM for " + nodeId +
                     " (Mode:" + mode + ", Target:" + (targetVer.length() > 0 ? targetVer : String("latest")) + ")");
-  if (mqtt.connected()) mqtt.loop();
+  publishOtaProgress("node", nodeId, "staging", 5, mode, targetVer);
 
   size_t fwSize = 0;
   String computedMd5 = "";
@@ -1202,6 +1247,7 @@ void performNodeOta() {
 
   if (!fwBuf) {
     systemLog("ERROR", "[OTA-Node] PSRAM staging failed for " + nodeId + ": " + dlErr);
+    publishOtaProgress("node", nodeId, "failed", 5, mode, targetVer, dlErr, "error");
     otaInProgress = false;
     return;
   }
@@ -1298,25 +1344,31 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
         return; // คำสั่งระบุถึง Gateway ตัวอื่น
       }
 
+      String reqMode = obj["mode"] | "auto";
+      String reqVer  = obj["version"] | "";
+
       uint8_t checkMac[6];
       if (!findNodeMAC(device_id, checkMac)) {
-        // โหนดไม่ได้เกาะอยู่กับ Gateway ตัวนี้ (ข้ามเงียบ ๆ หากไม่ได้ระบุ gateway_id ตรง)
         if (targetGw == gateway_id) {
           systemLog("WARN", "[OTA-Node] MAC not found for " + device_id + " on " + gateway_id);
+          publishOtaProgress("node", device_id, "failed", 0, reqMode, reqVer,
+                             "Node MAC not found on Gateway (wait for node check-in)", "error");
         }
         return;
       }
 
       if (otaInProgress || pendingGatewayOta || pendingNodeOta) {
         systemLog("WARN", "[OTA-Node] Gateway busy with another OTA -> ignored request for " + device_id);
+        publishOtaProgress("node", device_id, "failed", 0, reqMode, reqVer,
+                           "Gateway is busy with another OTA task", "error");
         return;
       }
 
       pendingNodeOtaId      = device_id;
       pendingNodeOtaUrl     = obj["url"] | "";
-      pendingNodeOtaVersion = obj["version"] | "";
+      pendingNodeOtaVersion = reqVer;
       pendingNodeOtaMd5     = obj["md5"] | "";
-      pendingNodeOtaMode    = obj["mode"] | "auto";
+      pendingNodeOtaMode    = reqMode;
       pendingNodeOta        = true;
 
       systemLog("INFO", "[MQTT -> Gateway] Rx: Node OTA queued for " + device_id +
@@ -1647,6 +1699,9 @@ void setup() {
     preferences.begin("gw_config", false);
     preferences.clear();
     preferences.end();
+    preferences.begin("gw_nodes", false);
+    preferences.clear();
+    preferences.end();
     delay(1000);
   }
 
@@ -1683,7 +1738,7 @@ void setup() {
     vNodes[i].telemetry_interval = preferences.getUShort(key.c_str(), 120);
   }
   preferences.end();
-
+  loadNodeTableFromNvs();
   initWatchdog(WDT_TIMEOUT_SEC);
 
   espNowQueue = xQueueCreate(20, sizeof(EspNowMessage));
