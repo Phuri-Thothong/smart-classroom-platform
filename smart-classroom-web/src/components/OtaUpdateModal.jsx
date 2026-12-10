@@ -3,6 +3,7 @@ import {
   X, Upload, Server, Cpu, AlertTriangle, Radio, Wifi, RefreshCw,
   HelpCircle, Package, Link2, ExternalLink
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
 
@@ -14,6 +15,10 @@ function formatSize(bytes) {
   return `${(bytes / 1024).toFixed(0)} KB`;
 }
 
+function normalizeVersion(ver) {
+  return (ver || '').trim().replace(/^v/i, '').toLowerCase();
+}
+
 export default function OtaUpdateModal({
   isOpen,
   onClose,
@@ -23,6 +28,7 @@ export default function OtaUpdateModal({
   onOpenFirmwareTab,
   isSubmitting = false,
 }) {
+  const { isDeveloper } = useAuth();
   const { t } = useLanguage();
   const isGatewayMode = target?.type === 'gateway';
   const device = target?.device || null;
@@ -50,7 +56,7 @@ export default function OtaUpdateModal({
   }, [isGatewayMode, target, device, gatewayOptions]);
 
   const [selectedGateway, setSelectedGateway] = useState(initialGateway);
-  const [sourceMode, setSourceMode] = useState('registry'); // 'registry' | 'url'
+  const [sourceMode, setSourceMode] = useState('registry'); // 'registry' | 'url' (url เฉพาะ developer)
   const [releases, setReleases] = useState([]);
   const [isLoadingReleases, setIsLoadingReleases] = useState(true);
   const [selectedReleaseId, setSelectedReleaseId] = useState('');
@@ -61,6 +67,8 @@ export default function OtaUpdateModal({
   const [force, setForce] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const effectiveSourceMode = isDeveloper ? sourceMode : 'registry';
 
   useEffect(() => {
     if (!isOpen || !target) return;
@@ -113,6 +121,14 @@ export default function OtaUpdateModal({
   const activeGatewayStatus = selectedGateway ? (gatewayStatus[selectedGateway] || 'offline') : 'offline';
   const isGatewayOnline = activeGatewayStatus === 'online';
 
+  const currentNodeVerNorm = !isGatewayMode ? normalizeVersion(device?.firmware_version) : '';
+  const targetNodeVerNorm = !isGatewayMode
+    ? normalizeVersion(effectiveSourceMode === 'registry' ? selectedRelease?.version : version)
+    : '';
+  const isSameNodeVersion = Boolean(
+    !isGatewayMode && currentNodeVerNorm && targetNodeVerNorm && currentNodeVerNorm === targetNodeVerNorm
+  );
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -125,8 +141,12 @@ export default function OtaUpdateModal({
       setErrorMsg(t('modals.ota.errGatewayOffline', { gatewayId: selectedGateway }));
       return;
     }
+    if (isSameNodeVersion && !force) {
+      setErrorMsg(t('modals.ota.sameVersionWarning', { version: device.firmware_version }));
+      return;
+    }
 
-    if (sourceMode === 'registry') {
+    if (effectiveSourceMode === 'registry') {
       if (!selectedRelease) {
         setErrorMsg(t('modals.ota.errNoRelease'));
         return;
@@ -142,7 +162,7 @@ export default function OtaUpdateModal({
         filename: selectedRelease.filename,
         md5: selectedRelease.md5,
         mode: isGatewayMode ? undefined : mode,
-        force: isGatewayMode ? force : undefined,
+        force: Boolean(force),
       });
       return;
     }
@@ -171,7 +191,7 @@ export default function OtaUpdateModal({
       version: trimmedVersion,
       md5: trimmedMd5,
       mode: isGatewayMode ? undefined : mode,
-      force: isGatewayMode ? force : undefined,
+      force: Boolean(force),
     });
   };
 
@@ -200,7 +220,8 @@ export default function OtaUpdateModal({
     isSubmitting ||
     !isGatewayOnline ||
     gatewayOptions.length === 0 ||
-    (sourceMode === 'registry' && !selectedRelease);
+    (effectiveSourceMode === 'registry' && !selectedRelease) ||
+    (isSameNodeVersion && !force);
 
   return (
     <div
@@ -264,7 +285,7 @@ export default function OtaUpdateModal({
               </p>
               <ul className="list-disc list-inside space-y-1 text-slate-600 leading-relaxed">
                 <li>{t('modals.ota.guidePoint1')}</li>
-                <li>{t('modals.ota.guidePoint2')}</li>
+                {isDeveloper && <li>{t('modals.ota.guidePoint2')}</li>}
                 <li>{t('modals.ota.guidePoint3')}</li>
                 <li>{t('modals.ota.guidePoint4')}</li>
               </ul>
@@ -325,47 +346,49 @@ export default function OtaUpdateModal({
             )}
           </div>
 
-          {/* Firmware Source Switcher */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              {t('modals.ota.sourceLabel')}
-            </label>
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => { setSourceMode('registry'); setErrorMsg(''); }}
-                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
-                  sourceMode === 'registry'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-800'
-                }`}
-              >
-                <Package size={14} />
-                <span>{t('modals.ota.sourceRegistry')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setSourceMode('url'); setErrorMsg(''); }}
-                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
-                  sourceMode === 'url'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-800'
-                }`}
-              >
-                <Link2 size={14} />
-                <span>{t('modals.ota.sourceCustomUrl')}</span>
-              </button>
+          {/* Firmware Source Switcher (Custom URL เฉพาะ Developer) */}
+          {isDeveloper && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {t('modals.ota.sourceLabel')}
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => { setSourceMode('registry'); setForce(false); setErrorMsg(''); }}
+                  className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                    effectiveSourceMode === 'registry'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-800'
+                  }`}
+                >
+                  <Package size={14} />
+                  <span>{t('modals.ota.sourceRegistry')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSourceMode('url'); setForce(false); setErrorMsg(''); }}
+                  className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                    effectiveSourceMode === 'url'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-800'
+                  }`}
+                >
+                  <Link2 size={14} />
+                  <span>{t('modals.ota.sourceCustomUrl')}</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Source 1: Firmware Registry */}
-          {sourceMode === 'registry' ? (
+          {effectiveSourceMode === 'registry' ? (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="block text-xs font-semibold text-slate-700">
                   {t('modals.ota.selectRelease')} <span className="text-red-500">*</span>
                 </label>
-                {onOpenFirmwareTab && (
+                {isDeveloper && onOpenFirmwareTab && (
                   <button
                     type="button"
                     onClick={onOpenFirmwareTab}
@@ -384,8 +407,10 @@ export default function OtaUpdateModal({
               ) : releases.length === 0 ? (
                 <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
                   <p className="text-xs font-semibold text-slate-600">{t('modals.ota.noReleasesTitle')}</p>
-                  <p className="text-[11px] text-slate-400">{t('modals.ota.noReleasesDesc')}</p>
-                  {onOpenFirmwareTab && (
+                  <p className="text-[11px] text-slate-400">
+                    {isDeveloper ? t('modals.ota.noReleasesDesc') : t('modals.ota.noReleasesAdminDesc')}
+                  </p>
+                  {isDeveloper && onOpenFirmwareTab && (
                     <button
                       type="button"
                       onClick={onOpenFirmwareTab}
@@ -400,14 +425,21 @@ export default function OtaUpdateModal({
                 <>
                   <select
                     value={selectedReleaseId}
-                    onChange={(e) => { setSelectedReleaseId(e.target.value); setErrorMsg(''); }}
+                    onChange={(e) => { setSelectedReleaseId(e.target.value); setForce(false); setErrorMsg(''); }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
                   >
-                    {releases.map((rel) => (
-                      <option key={rel.id} value={String(rel.id)}>
-                        v{rel.version} — {rel.filename} ({formatSize(rel.file_size)})
-                      </option>
-                    ))}
+                    {releases.map((rel) => {
+                      const isCurrent =
+                        !isGatewayMode &&
+                        currentNodeVerNorm &&
+                        normalizeVersion(rel.version) === currentNodeVerNorm;
+                      return (
+                        <option key={rel.id} value={String(rel.id)}>
+                          v{rel.version} — {rel.filename} ({formatSize(rel.file_size)})
+                          {isCurrent ? ` (${t('modals.ota.currentVersionTag')})` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
 
                   {selectedRelease && (
@@ -432,7 +464,7 @@ export default function OtaUpdateModal({
               )}
             </div>
           ) : (
-            /* Source 2: Custom URL (Advanced) */
+            /* Source 2: Custom URL (Developer Only) */
             <>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -460,8 +492,8 @@ export default function OtaUpdateModal({
                     type="text"
                     maxLength={32}
                     value={version}
-                    onChange={(e) => setVersion(e.target.value)}
-                    placeholder={isGatewayMode ? 'e.g. 1.3.1-S3' : 'e.g. 2.1.4'}
+                    onChange={(e) => { setVersion(e.target.value); setForce(false); setErrorMsg(''); }}
+                    placeholder={isGatewayMode ? 'e.g. 1.3.2-S3' : 'e.g. 2.1.4'}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
                   />
                 </div>
@@ -481,6 +513,28 @@ export default function OtaUpdateModal({
                 </div>
               </div>
             </>
+          )}
+
+          {/* Same-Version Protection & Force Update (Node OTA) */}
+          {isSameNodeVersion && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+              <div className="flex items-start gap-2 text-xs text-amber-800">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                <span>{t('modals.ota.sameVersionWarning', { version: device.firmware_version })}</span>
+              </div>
+              <label className="flex items-start gap-2.5 pt-2 border-t border-amber-200/70 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={force}
+                  onChange={(e) => { setForce(e.target.checked); setErrorMsg(''); }}
+                  className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-amber-900">{t('modals.ota.forceNodeUpdate')}</p>
+                  <p className="text-[11px] text-amber-700 mt-0.5">{t('modals.ota.forceNodeUpdateHint')}</p>
+                </div>
+              </label>
+            </div>
           )}
 
           {/* Mode Selector (Node OTA Only) */}

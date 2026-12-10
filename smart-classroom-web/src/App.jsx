@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Eye, Menu, Languages } from 'lucide-react';
+import { Eye, Menu, Languages, Code2 } from 'lucide-react';
 import { useToast } from './contexts/ToastContext';
 import { useAuth } from './contexts/AuthContext';
 import { useLanguage } from './contexts/LanguageContext';
@@ -17,10 +17,11 @@ import RuleManager from './components/RuleManager';
 import DashboardTab from './components/DashboardTab';
 import OtaUpdateModal from './components/OtaUpdateModal';
 import FirmwareTab from './components/FirmwareTab';
+import ChangePasswordModal from './components/ChangePasswordModal';
 
 export default function App() {
   const { showToast } = useToast();
-  const { user, isAdmin, isAuthLoading } = useAuth();
+  const { user, isAdmin, isDeveloper, canOperateOta, isAuthLoading } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
 
   const [activeTab, setActiveTab] = useState(() => localStorage.getItem('smartclass_tab') || 'dashboard');
@@ -44,8 +45,12 @@ export default function App() {
   const [scheduleRefreshCount, setScheduleRefreshCount] = useState(0);
   const [otaTarget, setOtaTarget] = useState(null);
   const [isOtaSubmitting, setIsOtaSubmitting] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
-  const effectiveTab = (activeTab === 'users' || activeTab === 'firmware') && !isAdmin ? 'dashboard' : activeTab;
+  const effectiveTab =
+    (activeTab === 'users' && !isAdmin) || (activeTab === 'firmware' && !isDeveloper)
+      ? 'dashboard'
+      : activeTab;
 
   // ==========================================
   // Core Data Fetching
@@ -281,6 +286,7 @@ export default function App() {
                   firmware_id: otaPayload.firmwareId,
                   mode: otaPayload.mode || 'auto',
                   gateway_id: otaPayload.gatewayId,
+                  force: Boolean(otaPayload.force),
                 }
               : {
                   url: otaPayload.url,
@@ -288,6 +294,7 @@ export default function App() {
                   md5: otaPayload.md5,
                   mode: otaPayload.mode || 'auto',
                   gateway_id: otaPayload.gatewayId,
+                  force: Boolean(otaPayload.force),
                 };
 
           const res = await authFetch(endpoint, {
@@ -364,6 +371,7 @@ export default function App() {
         setActiveTab={setActiveTab}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
+        onOpenChangePassword={() => setIsChangePasswordOpen(true)}
       />
 
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -391,7 +399,16 @@ export default function App() {
               <span>{lang === 'en' ? 'TH' : 'EN'}</span>
             </button>
 
-            {!isAdmin && (
+            {isDeveloper ? (
+              <div
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
+                title={t('nav.developerMode')}
+              >
+                <Code2 size={14} className="shrink-0" />
+                <span className="hidden sm:inline">{t('nav.developerMode')}</span>
+                <span className="sm:hidden">{t('nav.devShort')}</span>
+              </div>
+            ) : !isAdmin ? (
               <div
                 className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200"
                 title={t('nav.readOnlyMode')}
@@ -400,7 +417,8 @@ export default function App() {
                 <span className="hidden sm:inline">{t('nav.readOnlyMode')}</span>
                 <span className="sm:hidden">{t('nav.viewMode')}</span>
               </div>
-            )}
+            ) : null}
+
             <div className={`flex items-center px-2.5 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-medium border whitespace-nowrap ${isBackendOnline ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
               <span className={`w-2 h-2 rounded-full mr-1.5 sm:mr-2 shrink-0 ${isBackendOnline ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></span>
               <span className="hidden sm:inline">{isBackendOnline ? t('nav.platformOnline') : t('nav.backendDisconnected')}</span>
@@ -460,21 +478,34 @@ export default function App() {
             onSave={handleSaveClass}
             roomsList={roomsList}
           />
-          <OtaUpdateModal
-            key={otaTarget ? `ota-${otaTarget.type}-${otaTarget.device?.node_id || otaTarget.gatewayId || 'gw'}` : 'ota-closed'}
-            isOpen={Boolean(otaTarget)}
-            onClose={() => setOtaTarget(null)}
-            target={otaTarget}
-            gatewayStatus={gatewayStatus}
-            onSubmit={handleRequestOta}
-            onOpenFirmwareTab={() => {
-              setOtaTarget(null);
-              setActiveTab('firmware');
-            }}
-            isSubmitting={isOtaSubmitting}
-          />
         </>
       )}
+
+      {canOperateOta && (
+        <OtaUpdateModal
+          key={otaTarget ? `ota-${otaTarget.type}-${otaTarget.device?.node_id || otaTarget.gatewayId || 'gw'}` : 'ota-closed'}
+          isOpen={Boolean(otaTarget)}
+          onClose={() => setOtaTarget(null)}
+          target={otaTarget}
+          gatewayStatus={gatewayStatus}
+          onSubmit={handleRequestOta}
+          onOpenFirmwareTab={
+            isDeveloper
+              ? () => {
+                  setOtaTarget(null);
+                  setActiveTab('firmware');
+                }
+              : undefined
+          }
+          isSubmitting={isOtaSubmitting}
+        />
+      )}
+
+      <ChangePasswordModal
+        key={isChangePasswordOpen ? 'chg-pw-open' : 'chg-pw-closed'}
+        isOpen={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+      />
 
       <ConfirmModal
         isOpen={globalConfirm.isOpen}

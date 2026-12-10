@@ -1,14 +1,26 @@
 import { useEffect } from 'react';
-import { LayoutDashboard, Clock, Users, Package, Zap, LogOut, Shield, Eye, X } from 'lucide-react';
+import {
+  LayoutDashboard, Clock, Users, Package, Zap, LogOut,
+  Shield, Eye, Code2, KeyRound, X
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
-export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClose }) {
-  const { user, isAdmin, logout } = useAuth();
+export default function Sidebar({
+  activeTab,
+  setActiveTab,
+  isOpen = false,
+  onClose,
+  onOpenChangePassword,
+}) {
+  const { user, isAdmin, isDeveloper, logout } = useAuth();
   const { t } = useLanguage();
+
   const navTabs = isAdmin
-    ? ['dashboard', 'automation', 'firmware', 'users']
-    : ['dashboard', 'automation'];
+    ? ['dashboard', 'automation', 'users']
+    : isDeveloper
+      ? ['dashboard', 'automation', 'firmware']
+      : ['dashboard', 'automation'];
 
   // ปิด Drawer เมื่อกดปุ่ม Esc
   useEffect(() => {
@@ -31,6 +43,12 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
     if (tab === 'firmware') return <Package className="mr-3 shrink-0" size={20} />;
     return <Users className="mr-3 shrink-0" size={20} />;
   };
+
+  const roleBadgeClass = isAdmin
+    ? 'bg-blue-500/20 text-blue-300'
+    : isDeveloper
+      ? 'bg-indigo-500/20 text-indigo-300'
+      : 'bg-slate-600 text-slate-200';
 
   return (
     <>
@@ -82,19 +100,34 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
         </nav>
 
         {user && (
-          <div className="p-3 sm:p-4 border-t border-slate-700 bg-slate-800/80 shrink-0">
-            <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="p-3 sm:p-4 border-t border-slate-700 bg-slate-800/80 shrink-0 space-y-2">
+            <div className="flex items-center justify-between gap-2 mb-1">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-white truncate">{user.full_name || user.username}</p>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="text-xs text-slate-400 font-mono truncate">@{user.username}</span>
-                  <span className={`inline-flex items-center gap-0.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${isAdmin ? 'bg-blue-500/20 text-blue-300' : 'bg-slate-600 text-slate-200'}`}>
-                    {isAdmin ? <Shield size={10} /> : <Eye size={10} />}
+                  <span className={`inline-flex items-center gap-0.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${roleBadgeClass}`}>
+                    {isAdmin ? <Shield size={10} /> : isDeveloper ? <Code2 size={10} /> : <Eye size={10} />}
                     {user.role}
                   </span>
                 </div>
               </div>
             </div>
+
+            {onOpenChangePassword && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose?.();
+                  onOpenChangePassword();
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-700/50 hover:bg-slate-700 text-slate-200 hover:text-white transition-colors"
+              >
+                <KeyRound size={14} />
+                {t('nav.changePassword')}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {

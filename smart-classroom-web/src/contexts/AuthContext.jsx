@@ -86,12 +86,21 @@ export function AuthProvider({ children }) {
     setAuthNotice('');
   }, []);
 
+  const role = user?.role || null;
+  const isAdmin = role === 'admin';
+  const isDeveloper = role === 'developer';
+  const isViewer = role === 'viewer';
+  const canOperateOta = isAdmin || isDeveloper;
+
   return (
     <AuthContext.Provider
       value={{
         user,
         token,
-        isAdmin: user?.role === 'admin',
+        isAdmin,
+        isDeveloper,
+        isViewer,
+        canOperateOta,
         isAuthLoading,
         authNotice,
         login,

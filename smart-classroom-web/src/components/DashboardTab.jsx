@@ -96,7 +96,7 @@ export default function DashboardTab({
   });
 
   const { showToast } = useToast();
-  const { isAdmin } = useAuth();
+  const { isAdmin, canOperateOta } = useAuth();
   const { t } = useLanguage();
 
   const liveDevices = useMemo(() => {
@@ -608,7 +608,7 @@ export default function DashboardTab({
                     >
                       {job.progress}%
                     </span>
-                    {(!isRunning || isAdmin) && onDismissOtaJob && (
+                    {(!isRunning || canOperateOta) && onDismissOtaJob && (
                       <button
                         type="button"
                         onClick={() => onDismissOtaJob(job)}
@@ -816,7 +816,7 @@ export default function DashboardTab({
                   <option key={room} value={room}>{room === 'All' ? t('common.allRooms') : `${t('common.room')} ${room}`}</option>
                 ))}
               </select>
-              {isAdmin && (
+              {canOperateOta && (
                 <div className="flex items-center gap-1 border-l pl-2 border-slate-200 shrink-0">
                   <button
                     type="button"
@@ -827,11 +827,15 @@ export default function DashboardTab({
                   >
                     {hasGatewayOtaRunning ? <RefreshCw size={18} className="animate-spin" /> : <Upload size={18} />}
                   </button>
-                  <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
-                    <ShieldAlert size={18} />
-                  </button>
-                  <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title={t('dashboard.addRoom')}><Plus size={18} /></button>
-                  <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title={t('dashboard.manageRooms')}><Edit3 size={18} /></button>
+                  {isAdmin && (
+                    <>
+                      <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
+                        <ShieldAlert size={18} />
+                      </button>
+                      <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title={t('dashboard.addRoom')}><Plus size={18} /></button>
+                      <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title={t('dashboard.manageRooms')}><Edit3 size={18} /></button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -936,7 +940,7 @@ export default function DashboardTab({
                           {device.device_type}
                         </span>
 
-                        {isAdmin && (
+                        {canOperateOta && (
                           isPending ? (
                             <div className="flex items-center gap-1.5">
                               {!isVirtualNode && (
@@ -950,12 +954,16 @@ export default function DashboardTab({
                                   {isNodeOtaRunning ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
                                 </button>
                               )}
-                              <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
-                                <X size={14} className="mr-1" /> {t('dashboard.reject')}
-                              </button>
-                              <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
-                                <CheckCircle size={14} className="mr-1" /> {t('dashboard.approve')}
-                              </button>
+                              {isAdmin && (
+                                <>
+                                  <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
+                                    <X size={14} className="mr-1" /> {t('dashboard.reject')}
+                                  </button>
+                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
+                                    <CheckCircle size={14} className="mr-1" /> {t('dashboard.approve')}
+                                  </button>
+                                </>
+                              )}
                             </div>
                           ) : (
                             <div className="flex items-center gap-1">
@@ -970,11 +978,15 @@ export default function DashboardTab({
                                   {isNodeOtaRunning ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
                                 </button>
                               )}
-                              <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
-                              <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
-                                <RotateCcw size={16} />
-                              </button>
-                              <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
+                              {isAdmin && (
+                                <>
+                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
+                                  <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
+                                    <RotateCcw size={16} />
+                                  </button>
+                                  <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
+                                </>
+                              )}
                             </div>
                           )
                         )}
@@ -993,12 +1005,12 @@ export default function DashboardTab({
                     <th className="p-3.5 font-medium">{t('dashboard.deviceInfo')}</th>
                     <th className="p-3.5 font-medium">{t('dashboard.type')}</th>
                     <th className="p-3.5 font-medium">{t('common.status')}</th>
-                    {isAdmin && <th className="p-3.5 font-medium text-right">{t('common.manage')}</th>}
+                    {canOperateOta && <th className="p-3.5 font-medium text-right">{t('common.manage')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredDevices.length === 0 ? (
-                    <tr><td colSpan={isAdmin ? 4 : 3} className="text-center py-8 text-slate-400">{t('dashboard.noDevicesMatch')}</td></tr>
+                    <tr><td colSpan={canOperateOta ? 4 : 3} className="text-center py-8 text-slate-400">{t('dashboard.noDevicesMatch')}</td></tr>
                   ) : (
                     filteredDevices.map(device => {
                       const isPending = device.status === 'pending';
@@ -1075,7 +1087,7 @@ export default function DashboardTab({
                               </div>
                             )}
                           </td>
-                          {isAdmin && (
+                          {canOperateOta && (
                             <td className="p-3.5 text-right whitespace-nowrap">
                               {isPending ? (
                                 <div className="flex justify-end items-center gap-1.5">
@@ -1090,15 +1102,21 @@ export default function DashboardTab({
                                       {isNodeOtaRunning ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
                                     </button>
                                   )}
-                                  <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title={t('dashboard.reject')}>
-                                    <X size={14} className="mr-1" /> {t('dashboard.reject')}
-                                  </button>
-                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
-                                    <CheckCircle size={14} className="mr-1.5" /> {t('dashboard.approve')}
-                                  </button>
+                                  {isAdmin ? (
+                                    <>
+                                      <button type="button" onClick={() => handleReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100" title={t('dashboard.reject')}>
+                                        <X size={14} className="mr-1" /> {t('dashboard.reject')}
+                                      </button>
+                                      <button type="button" onClick={() => onOpenDeviceSetup(device)} className="flex items-center px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded shadow-sm transition-colors">
+                                        <CheckCircle size={14} className="mr-1.5" /> {t('dashboard.approve')}
+                                      </button>
+                                    </>
+                                  ) : isVirtualNode ? (
+                                    <span className="text-xs text-slate-300">-</span>
+                                  ) : null}
                                 </div>
                               ) : (
-                                <div className="flex justify-end space-x-1">
+                                <div className="flex justify-end items-center space-x-1">
                                   {!isVirtualNode && (
                                     <button
                                       type="button"
@@ -1110,11 +1128,17 @@ export default function DashboardTab({
                                       {isNodeOtaRunning ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
                                     </button>
                                   )}
-                                  <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
-                                  <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
-                                    <RotateCcw size={16} />
-                                  </button>
-                                  <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
+                                  {isAdmin ? (
+                                    <>
+                                      <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
+                                      <button type="button" onClick={() => handleFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
+                                        <RotateCcw size={16} />
+                                      </button>
+                                      <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
+                                    </>
+                                  ) : isVirtualNode ? (
+                                    <span className="text-xs text-slate-300">-</span>
+                                  ) : null}
                                 </div>
                               )}
                             </td>

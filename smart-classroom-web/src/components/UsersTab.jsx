@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Users, UserPlus, Edit3, Trash2, Shield, Eye, X, AlertCircle } from 'lucide-react';
+import { Users, UserPlus, Edit3, Trash2, Shield, Eye, Code2, Lock, X, AlertCircle } from 'lucide-react';
 import { authFetch } from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -85,6 +85,7 @@ export default function UsersTab() {
   };
 
   const openEditModal = (target) => {
+    if (target.role === 'developer') return;
     setEditingUser(target);
     setFormError('');
     setFormData({
@@ -169,6 +170,31 @@ export default function UsersTab() {
     }
   };
 
+  const getRoleStyle = (role) => {
+    if (role === 'admin') {
+      return {
+        avatar: 'bg-blue-100 text-blue-700',
+        badge: 'bg-blue-50 text-blue-700 border border-blue-200',
+      };
+    }
+    if (role === 'developer') {
+      return {
+        avatar: 'bg-indigo-100 text-indigo-700',
+        badge: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+      };
+    }
+    return {
+      avatar: 'bg-slate-100 text-slate-600',
+      badge: 'bg-slate-100 text-slate-600 border border-slate-200',
+    };
+  };
+
+  const renderRoleIcon = (role, size = 12) => {
+    if (role === 'admin') return <Shield size={size} />;
+    if (role === 'developer') return <Code2 size={size} />;
+    return <Eye size={size} />;
+  };
+
   const isEditingSelf = editingUser && editingUser.id === currentUser?.id;
 
   return (
@@ -204,12 +230,13 @@ export default function UsersTab() {
           ) : (
             usersList.map((u) => {
               const isSelf = u.id === currentUser?.id;
-              const isAdminRole = u.role === 'admin';
+              const isProtectedDev = u.role === 'developer';
+              const style = getRoleStyle(u.role);
               return (
                 <div key={`m-user-${u.id}`} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 ${isAdminRole ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 ${style.avatar}`}>
                         {(u.username || '?').slice(0, 2)}
                       </div>
                       <div className="min-w-0">
@@ -226,30 +253,42 @@ export default function UsersTab() {
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(u)}
-                        className="p-1.5 text-slate-500 bg-slate-50 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                        title={t('users.editUser')}
-                      >
-                        <Edit3 size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(u)}
-                        disabled={isSelf}
-                        className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:text-red-600 hover:bg-red-50'}`}
-                        title={isSelf ? t('users.cannotDeleteSelf') : t('users.deleteUser')}
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      {isProtectedDev ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-indigo-50 text-indigo-600 border border-indigo-100"
+                          title={t('users.protectedDevAccount')}
+                        >
+                          <Lock size={12} />
+                          {t('users.protectedTag')}
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(u)}
+                            className="p-1.5 text-slate-500 bg-slate-50 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                            title={t('users.editUser')}
+                          >
+                            <Edit3 size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            disabled={isSelf}
+                            className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:text-red-600 hover:bg-red-50'}`}
+                            title={isSelf ? t('users.cannotDeleteSelf') : t('users.deleteUser')}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase ${isAdminRole ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
-                        {isAdminRole ? <Shield size={11} /> : <Eye size={11} />}
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase ${style.badge}`}>
+                        {renderRoleIcon(u.role, 11)}
                         {u.role}
                       </span>
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${u.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}`}>
@@ -285,12 +324,13 @@ export default function UsersTab() {
               ) : (
                 usersList.map((u) => {
                   const isSelf = u.id === currentUser?.id;
-                  const isAdminRole = u.role === 'admin';
+                  const isProtectedDev = u.role === 'developer';
+                  const style = getRoleStyle(u.role);
                   return (
                     <tr key={u.id} className="hover:bg-slate-50 transition-colors">
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 ${isAdminRole ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 ${style.avatar}`}>
                             {(u.username || '?').slice(0, 2)}
                           </div>
                           <div>
@@ -307,8 +347,8 @@ export default function UsersTab() {
                         </div>
                       </td>
                       <td className="p-4 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold uppercase ${isAdminRole ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
-                          {isAdminRole ? <Shield size={12} /> : <Eye size={12} />}
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold uppercase ${style.badge}`}>
+                          {renderRoleIcon(u.role, 12)}
                           {u.role}
                         </span>
                       </td>
@@ -322,25 +362,35 @@ export default function UsersTab() {
                         {formatCreatedAt(u.created_at)}
                       </td>
                       <td className="p-4 text-right whitespace-nowrap">
-                        <div className="flex justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(u)}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                            title={t('users.editUser')}
+                        {isProtectedDev ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-50 text-indigo-600 border border-indigo-100"
+                            title={t('users.protectedDevAccount')}
                           >
-                            <Edit3 size={16} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(u)}
-                            disabled={isSelf}
-                            className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 cursor-not-allowed' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'}`}
-                            title={isSelf ? t('users.cannotDeleteSelf') : t('users.deleteUser')}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
+                            <Lock size={12} />
+                            {t('users.protectedTag')}
+                          </span>
+                        ) : (
+                          <div className="flex justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(u)}
+                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                              title={t('users.editUser')}
+                            >
+                              <Edit3 size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(u)}
+                              disabled={isSelf}
+                              className={`p-1.5 rounded-md transition-colors ${isSelf ? 'text-slate-200 cursor-not-allowed' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'}`}
+                              title={isSelf ? t('users.cannotDeleteSelf') : t('users.deleteUser')}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
