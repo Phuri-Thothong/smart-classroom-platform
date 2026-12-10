@@ -12,6 +12,9 @@ MQTT_GATEWAY_OTA_TOPIC = f"{PREFIX}/gateways/{{}}/ota"
 MQTT_NODE_OTA_TOPIC = f"{PREFIX}/nodes/{{}}/ota"
 MQTT_GATEWAY_OTA_PROGRESS_TOPIC = f"{PREFIX}/gateways/+/ota/progress"
 MQTT_NODE_OTA_PROGRESS_TOPIC = f"{PREFIX}/nodes/+/ota/progress"
+MQTT_GATEWAY_STATUS_TOPIC = f"{PREFIX}/gateways/+/status"
+MQTT_GATEWAY_INFO_TOPIC = f"{PREFIX}/gateways/+/info"
+MQTT_GATEWAY_COMMAND_TOPIC = f"{PREFIX}/gateways/{{}}/command"
 
 gateway_statuses = {}
 # เก็บเวลาล่าสุดที่โหนดส่งสัญญาณเข้ามา แยก Heartbeat ออกจาก DB Storage

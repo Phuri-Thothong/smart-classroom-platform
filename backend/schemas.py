@@ -1,6 +1,6 @@
 import re
 from pydantic import BaseModel, Field, field_validator, model_validator
-from typing import Optional, Dict, Literal
+from typing import Optional, Dict, List, Literal
 from datetime import datetime
 
 MD5_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -9,6 +9,58 @@ MD5_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
 class RoomCreate(BaseModel):
     room_id: str
     room_name: str
+
+
+# ==========================================
+# GATEWAY MANAGEMENT SCHEMAS
+# ==========================================
+class GatewayUpdate(BaseModel):
+    gateway_name: Optional[str] = Field(default=None, max_length=100)
+    room_id: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("gateway_name", "room_id")
+    @classmethod
+    def clean_optional_str(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+
+class GatewayNodeBrief(BaseModel):
+    node_id: str
+    device_name: Optional[str] = None
+    device_type: Optional[str] = None
+    room_id: Optional[str] = None
+    firmware_version: Optional[str] = None
+    status: str
+    is_online: bool
+    is_virtual: bool
+
+
+class GatewayDetailResponse(BaseModel):
+    gateway_id: str
+    gateway_name: Optional[str] = None
+    room_id: Optional[str] = None
+    status: str  # "online" | "offline"
+    firmware_version: Optional[str] = None
+    partition_slot: Optional[str] = None
+    wifi_ssid: Optional[str] = None
+    wifi_type: Optional[str] = None
+    wifi_channel: Optional[int] = None
+    wifi_rssi: Optional[int] = None
+    ip_address: Optional[str] = None
+    mac_address: Optional[str] = None
+    free_heap: Optional[int] = None
+    free_psram: Optional[int] = None
+    uptime_sec: Optional[int] = None
+    reset_reason: Optional[str] = None
+    cached_node_count: Optional[int] = None
+    last_seen: Optional[datetime] = None
+    total_nodes: int = 0
+    online_nodes: int = 0
+    virtual_nodes: int = 0
+    nodes: List[GatewayNodeBrief] = Field(default_factory=list)
 
 
 class DeviceConfig(BaseModel):

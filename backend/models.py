@@ -8,6 +8,28 @@ class Room(Base):
     room_id = Column(String, primary_key=True, index=True)
     room_name = Column(String, nullable=False)
 
+class Gateway(Base):
+    __tablename__ = "gateways"
+
+    gateway_id = Column(String, primary_key=True, index=True)
+    room_id = Column(String, ForeignKey("rooms.room_id", ondelete="SET NULL"), nullable=True)
+    gateway_name = Column(String, nullable=True)
+    firmware_version = Column(String, nullable=True)
+    partition_slot = Column(String, nullable=True)      # 'app0' | 'app1'
+    wifi_ssid = Column(String, nullable=True)
+    wifi_type = Column(String, nullable=True)           # '0' (Personal) | '1' (802.1x)
+    wifi_channel = Column(Integer, nullable=True)
+    wifi_rssi = Column(Integer, nullable=True)
+    ip_address = Column(String, nullable=True)
+    mac_address = Column(String, nullable=True)
+    free_heap = Column(Integer, nullable=True)
+    free_psram = Column(Integer, nullable=True)
+    uptime_sec = Column(Integer, nullable=True)
+    reset_reason = Column(String, nullable=True)
+    cached_node_count = Column(Integer, default=0)
+    last_seen = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
 class Node(Base):
     __tablename__ = "nodes"
     
