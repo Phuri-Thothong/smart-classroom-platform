@@ -131,7 +131,7 @@ export default function ChangePasswordModal({ isOpen, onClose }) {
                 value={currentPassword}
                 onChange={(e) => { setCurrentPassword(e.target.value); setErrorMsg(''); }}
                 placeholder="••••••••"
-                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
+                className="no-ms-reveal w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
               />
               <button
                 type="button"
@@ -159,7 +159,7 @@ export default function ChangePasswordModal({ isOpen, onClose }) {
                 value={newPassword}
                 onChange={(e) => { setNewPassword(e.target.value); setErrorMsg(''); }}
                 placeholder={t('users.passwordPlaceholder')}
-                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
+                className="no-ms-reveal w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
               />
               <button
                 type="button"
@@ -187,7 +187,7 @@ export default function ChangePasswordModal({ isOpen, onClose }) {
                 value={confirmPassword}
                 onChange={(e) => { setConfirmPassword(e.target.value); setErrorMsg(''); }}
                 placeholder={t('modals.changePassword.confirmPlaceholder')}
-                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
+                className="no-ms-reveal w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
               />
               <button
                 type="button"

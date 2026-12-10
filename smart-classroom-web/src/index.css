@@ -1,1 +1,7 @@
 @import "tailwindcss";
+
+/* ซ่อนปุ่มลูกตาดูรหัสผ่านเริ่มต้นของ Microsoft Edge เฉพาะช่องที่มีปุ่มของระบบเอง */
+input.no-ms-reveal::-ms-reveal,
+input.no-ms-reveal::-ms-clear {
+  display: none;
+}
