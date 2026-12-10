@@ -1,16 +1,19 @@
 import { useState, useEffect } from 'react';
-import { X, KeyRound, AlertCircle } from 'lucide-react';
+import { X, KeyRound, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { authFetch } from '../utils/api';
 import { useToast } from '../contexts/ToastContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
 export default function ChangePasswordModal({ isOpen, onClose }) {
   const { showToast } = useToast();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -24,6 +27,9 @@ export default function ChangePasswordModal({ isOpen, onClose }) {
   }, [isOpen, isSaving, onClose]);
 
   if (!isOpen) return null;
+
+  const showLabel = lang === 'th' ? 'แสดงรหัสผ่าน' : 'Show password';
+  const hideLabel = lang === 'th' ? 'ซ่อนรหัสผ่าน' : 'Hide password';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -116,50 +122,83 @@ export default function ChangePasswordModal({ isOpen, onClose }) {
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
               {t('modals.changePassword.currentLabel')}
             </label>
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              maxLength={72}
-              value={currentPassword}
-              onChange={(e) => { setCurrentPassword(e.target.value); setErrorMsg(''); }}
-              placeholder="••••••••"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showCurrent ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                maxLength={72}
+                value={currentPassword}
+                onChange={(e) => { setCurrentPassword(e.target.value); setErrorMsg(''); }}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrent((prev) => !prev)}
+                aria-label={showCurrent ? hideLabel : showLabel}
+                title={showCurrent ? hideLabel : showLabel}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                {showCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
               {t('modals.changePassword.newLabel')}
             </label>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              minLength={6}
-              maxLength={72}
-              value={newPassword}
-              onChange={(e) => { setNewPassword(e.target.value); setErrorMsg(''); }}
-              placeholder={t('users.passwordPlaceholder')}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showNew ? 'text' : 'password'}
+                required
+                autoComplete="new-password"
+                minLength={6}
+                maxLength={72}
+                value={newPassword}
+                onChange={(e) => { setNewPassword(e.target.value); setErrorMsg(''); }}
+                placeholder={t('users.passwordPlaceholder')}
+                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNew((prev) => !prev)}
+                aria-label={showNew ? hideLabel : showLabel}
+                title={showNew ? hideLabel : showLabel}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
               {t('modals.changePassword.confirmLabel')}
             </label>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              minLength={6}
-              maxLength={72}
-              value={confirmPassword}
-              onChange={(e) => { setConfirmPassword(e.target.value); setErrorMsg(''); }}
-              placeholder={t('modals.changePassword.confirmPlaceholder')}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showConfirm ? 'text' : 'password'}
+                required
+                autoComplete="new-password"
+                minLength={6}
+                maxLength={72}
+                value={confirmPassword}
+                onChange={(e) => { setConfirmPassword(e.target.value); setErrorMsg(''); }}
+                placeholder={t('modals.changePassword.confirmPlaceholder')}
+                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((prev) => !prev)}
+                aria-label={showConfirm ? hideLabel : showLabel}
+                title={showConfirm ? hideLabel : showLabel}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
         </form>
 
