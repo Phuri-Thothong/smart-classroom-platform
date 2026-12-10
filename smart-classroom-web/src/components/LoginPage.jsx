@@ -86,7 +86,7 @@ export default function LoginPage() {
                 placeholder={t('auth.passwordPlaceholder')}
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                className="w-full pl-10 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-500 transition-all"
+                className="no-ms-reveal w-full pl-10 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-500 transition-all"
               />
               <button
                 type="button"
