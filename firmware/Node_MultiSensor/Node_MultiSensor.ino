@@ -4,6 +4,11 @@
 #include <DHT.h>
 
 // ==========================================
+// FIRMWARE VERSION (เปลี่ยนเลขเวอร์ชันตรงนี้ก่อน Export .bin ทุกครั้ง)
+// ==========================================
+#define NODE_FIRMWARE_VERSION "2.1.4"
+
+// ==========================================
 // DEFAULT PIN CONFIGURATION (Multi-Sensor Zone Node)
 // ปรับเปลี่ยนได้แบบไดนามิกผ่าน Web Dashboard (ConfigPacket)
 // ==========================================
@@ -207,7 +212,7 @@ void setup() {
   node.begin(
     "hw-mul-",
     "multi_sensor",
-    "2.1.4",
+    NODE_FIRMWARE_VERSION,
     DEFAULT_RADAR_PIN,
     DEFAULT_DHT_PIN,
     DEFAULT_SDA_PIN,
@@ -232,8 +237,8 @@ void setup() {
   }
   lastI2CRecoveryTime = millis();
 
-  Serial.printf("[Init] Pins -> Radar:%d | DHT:%d | I2C(SDA:%d, SCL:%d) | BH1750:%s | Reset:%s\n",
-                radarPin, dhtPin, active_sda_pin, active_scl_pin,
+  Serial.printf("[Init] FW:%s | Pins -> Radar:%d | DHT:%d | I2C(SDA:%d, SCL:%d) | BH1750:%s | Reset:%s\n",
+                NODE_FIRMWARE_VERSION, radarPin, dhtPin, active_sda_pin, active_scl_pin,
                 has_bh1750 ? "OK" : "NOT FOUND", node.getResetReason().c_str());
 
   // 3. อ่านค่าเริ่มต้นเก็บลง Cache 1 รอบ แล้วเปิด Hardware Watchdog
