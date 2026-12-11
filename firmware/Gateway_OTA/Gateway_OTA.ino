@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.4.1-S3"
+#define GW_FIRMWARE_VERSION "1.4.2-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -306,81 +306,89 @@ const char index_html[] PROGMEM = R"rawliteral(
   <form action="/save" method="POST">
     <div class="form-group">
       <label>Gateway ID</label>
-      <input type="text" name="gateway_id" required placeholder="e.g. gateway-r201-001">
+      <input type="text" name="gateway_id" required placeholder="Enter gateway ID">
     </div>
 
     <div class="form-group">
       <label>Assigned Room</label>
-      <input type="text" name="room_id" required placeholder="e.g. R201">
+      <input type="text" name="room_id" required placeholder="Enter room ID">
     </div>
 
     <div class="form-group">
       <label>Lighting GPIO Pins (Optional)</label>
       <span class="subtext">ESP32-S3 safe pins: 4-18, 38-42 (Avoid 26-37, 19-20)</span>
-      <input type="text" name="light_pins" placeholder="e.g. 4, 5">
+      <input type="text" name="light_pins" placeholder="Comma-separated GPIO pins">
     </div>
 
     <div class="form-group">
       <label>Air Control GPIO Pins (Optional)</label>
-      <span class="subtext">Comma-separated (leave empty if none)</span>
-      <input type="text" name="air_pins" placeholder="e.g. 15, 16">
+      <span class="subtext">Leave empty if no built-in relays are connected</span>
+      <input type="text" name="air_pins" placeholder="Comma-separated GPIO pins">
     </div>
 
     <div class="form-group">
       <label>Wi-Fi Network Type</label>
       <select id="wifi_type" name="wifi_type" onchange="toggleWifi()">
         <option value="0">Personal Wi-Fi / Hotspot</option>
-        <option value="1">Enterprise (PSU 802.1x)</option>
+        <option value="1">Enterprise (802.1x)</option>
       </select>
     </div>
 
     <div id="personal_div">
       <div class="form-group">
         <label>Wi-Fi Name (SSID)</label>
-        <input type="text" name="ssid_personal">
+        <input type="text" name="ssid_personal" placeholder="Enter Wi-Fi network name (SSID)">
       </div>
       <div class="form-group">
         <label>Wi-Fi Password</label>
-        <input type="password" name="pass_personal">
+        <input type="password" name="pass_personal" placeholder="Enter password (leave blank if open)">
       </div>
     </div>
 
     <div id="enterprise_div" style="display:none">
       <div class="form-group">
         <label>Wi-Fi Name (SSID)</label>
-        <input type="text" name="ssid_ent" value="PSU WiFi (802.1x)">
+        <input type="text" name="ssid_ent" placeholder="Enter Wi-Fi network name (SSID)">
       </div>
       <div class="form-group">
-        <label>PSU Passport</label>
-        <input type="text" name="identity_ent">
+        <label>Username / Identity</label>
+        <input type="text" name="identity_ent" placeholder="Enter 802.1x username or identity">
       </div>
       <div class="form-group">
         <label>Password</label>
-        <input type="password" name="pass_ent">
+        <input type="password" name="pass_ent" placeholder="Enter password">
       </div>
     </div>
 
-    <button type="submit">Save & Reboot</button>
+    <button type="submit">Save &amp; Reboot</button>
   </form>
 </div>
 </body></html>
 )rawliteral";
 
 void handleSave() {
-  preferences.begin("gw_config", false);
-  preferences.putString("gateway_id", server.arg("gateway_id"));
-  preferences.putString("room_id", server.arg("room_id"));
-  preferences.putString("light_pins", server.arg("light_pins"));
-  preferences.putString("air_pins", server.arg("air_pins"));
+  String gwId   = server.arg("gateway_id"); gwId.trim();
+  String rmId   = server.arg("room_id");    rmId.trim();
+  String lPins  = server.arg("light_pins"); lPins.trim();
+  String aPins  = server.arg("air_pins");   aPins.trim();
+  String w_type = server.arg("wifi_type");  w_type.trim();
 
-  String w_type = server.arg("wifi_type");
+  preferences.begin("gw_config", false);
+  preferences.putString("gateway_id", gwId);
+  preferences.putString("room_id", rmId);
+  preferences.putString("light_pins", lPins);
+  preferences.putString("air_pins", aPins);
+
   preferences.putString("wifi_type", w_type);
   if (w_type == "0") {
-    preferences.putString("wifi_ssid", server.arg("ssid_personal"));
+    String ssidP = server.arg("ssid_personal"); ssidP.trim();
+    preferences.putString("wifi_ssid", ssidP);
     preferences.putString("wifi_pass", server.arg("pass_personal"));
   } else {
-    preferences.putString("wifi_ssid", server.arg("ssid_ent"));
-    preferences.putString("eap_identity", server.arg("identity_ent"));
+    String ssidE = server.arg("ssid_ent");     ssidE.trim();
+    String idEnt = server.arg("identity_ent"); idEnt.trim();
+    preferences.putString("wifi_ssid", ssidE);
+    preferences.putString("eap_identity", idEnt);
     preferences.putString("wifi_pass", server.arg("pass_ent"));
   }
   preferences.putBool("is_configured", true);
@@ -1825,13 +1833,27 @@ void handleNetworkRecovery(unsigned long now) {
 
     if (firstMqttAttempt || (now - lastMqttRetryTime >= MQTT_RETRY_INTERVAL)) {
       firstMqttAttempt = false;
-      lastMqttRetryTime = now;
       Serial.print("[MQTT] Attempting connection...");
       String statusTopic = PREFIX + "/gateways/" + gateway_id + "/status";
       String offlinePayload = "{\"status\": \"offline\"}";
       String onlinePayload = "{\"status\": \"online\"}";
 
-      if (mqtt.connect(gateway_id.c_str(), statusTopic.c_str(), 1, true, offlinePayload.c_str())) {
+      // ใช้ Client ID เฉพาะตัวต่อบอร์ด (ต่อท้าย MAC 6 หลัก) กัน Client ID ชนบน HiveMQ สาธารณะ
+      uint32_t macTail = (uint32_t)(ESP.getEfuseMac() & 0xFFFFFF);
+      String mqttClientId = gateway_id + "-" + String(macTail, HEX);
+
+      esp_task_wdt_reset();
+      bool connected = mqtt.connect(
+        mqttClientId.c_str(),
+        statusTopic.c_str(),
+        1,
+        true,
+        offlinePayload.c_str()
+      );
+      esp_task_wdt_reset();
+      lastMqttRetryTime = millis(); // เริ่มนับคูลดาวน์ 5s หลังจบความพยายามจริง เพื่อไม่ยิง CONNECT รัวติดกัน
+
+      if (connected) {
         Serial.println(" CONNECTED!");
         mqttDisconnectedAt = 0;
         confirmOtaImageIfPending();
@@ -1933,6 +1955,11 @@ void setup() {
   wifiRollbackNotice = preferences.getBool("wifi_rb_flag", false);
   wifiRollbackReason = preferences.getString("wifi_rb_reason", "");
   preferences.end();
+
+  gateway_id.trim();
+  room_id.trim();
+  wifi_ssid.trim();
+  eap_identity.trim();
 
   if (!is_configured) {
     Serial.println("\n[SYSTEM] Gateway not configured. Starting Setup Portal...");
@@ -2039,7 +2066,7 @@ void setup() {
   esp_now_register_recv_cb(OnDataRecv);
 
   mqtt.setBufferSize(1024);
-  mqtt.setSocketTimeout(5);
+  mqtt.setSocketTimeout(10);
   mqtt.setKeepAlive(60);
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
   mqtt.setCallback(mqttCallback);
