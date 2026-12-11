@@ -151,7 +151,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                 <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.subjectCode')}</label>
                 <input
                   type="text"
-                  placeholder="e.g. 240-371"
+                  placeholder={t('modals.addClass.subjectCodePlaceholder')}
                   required
                   className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-white border outline-none focus:ring-2 focus:ring-blue-100 uppercase"
                   value={subjectCode}
@@ -162,7 +162,7 @@ export default function AddClassModal({ isOpen, onClose, onSave, roomsList }) {
                 <label className="block text-xs font-medium text-slate-500 mb-1">{t('modals.addClass.subjectName')}</label>
                 <input
                   type="text"
-                  placeholder="e.g. IOT SYSTEM"
+                  placeholder={t('modals.addClass.subjectNamePlaceholder')}
                   required
                   className="w-full border-slate-300 rounded-md shadow-sm text-sm p-2 bg-white border outline-none focus:ring-2 focus:ring-blue-100 uppercase"
                   value={subjectName}

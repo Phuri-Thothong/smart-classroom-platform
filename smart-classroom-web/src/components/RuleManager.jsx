@@ -258,7 +258,7 @@ export default function RuleManager({ devices }) {
                   type="number"
                   step="0.1"
                   required
-                  placeholder="e.g. 100"
+                  placeholder={t('automation.valuePlaceholder')}
                   disabled={!hasSelectedSensor}
                   className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                   value={formData.condition_value}

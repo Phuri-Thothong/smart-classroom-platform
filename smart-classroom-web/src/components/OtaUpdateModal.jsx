@@ -493,7 +493,7 @@ export default function OtaUpdateModal({
                     maxLength={32}
                     value={version}
                     onChange={(e) => { setVersion(e.target.value); setForce(false); setErrorMsg(''); }}
-                    placeholder={isGatewayMode ? 'e.g. 1.3.2-S3' : 'e.g. 2.1.4'}
+                    placeholder={t('modals.ota.targetVersionPlaceholder')}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none font-mono"
                   />
                 </div>

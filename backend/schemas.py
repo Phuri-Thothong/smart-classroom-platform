@@ -50,9 +50,9 @@ class GatewayWifiUpdateRequest(BaseModel):
     def validate_enterprise_fields(self):
         if self.wifi_type == "1":
             if not self.eap_identity:
-                raise ValueError("PSU Passport (eap_identity) is required for Enterprise 802.1x Wi-Fi")
+                raise ValueError("Username / Identity (eap_identity) is required for Enterprise (802.1x) Wi-Fi")
             if not self.wifi_pass:
-                raise ValueError("Password is required for Enterprise 802.1x Wi-Fi")
+                raise ValueError("Password is required for Enterprise (802.1x) Wi-Fi")
         return self
     
 

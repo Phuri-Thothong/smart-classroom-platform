@@ -39,9 +39,6 @@ export default function WifiConfigModal({
   const handleSelectType = (nextType) => {
     setWifiType(nextType);
     setErrorMsg('');
-    if (nextType === '1' && !wifiSsid.trim()) {
-      setWifiSsid('PSU WiFi (802.1x)');
-    }
   };
 
   const handleSubmit = (e) => {
@@ -185,7 +182,7 @@ export default function WifiConfigModal({
               maxLength={64}
               value={wifiSsid}
               onChange={(e) => { setWifiSsid(e.target.value); setErrorMsg(''); }}
-              placeholder={isEnterprise ? 'PSU WiFi (802.1x)' : t('modals.wifi.ssidPlaceholder')}
+              placeholder={t('modals.wifi.ssidPlaceholder')}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-cyan-100 focus:border-cyan-500 outline-none"
             />
           </div>
