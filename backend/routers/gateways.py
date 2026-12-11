@@ -42,8 +42,8 @@ def _is_node_online(node: Node, gw_online: bool) -> bool:
     if isinstance(last_seen, (int, float)):
         return (time.time() - last_seen) <= timeout_sec
     if isinstance(last_seen, datetime):
-        now_dt = datetime.now(last_seen.tzinfo) if last_seen.tzinfo else datetime.now()
-        return (now_dt - last_seen).total_seconds() <= timeout_sec
+        now_dt = datetime.now(last_seen.tzinfo) if last_seen.tzinfo else datetime.utcnow()
+        return abs((now_dt - last_seen).total_seconds()) <= timeout_sec
     return False
 
 

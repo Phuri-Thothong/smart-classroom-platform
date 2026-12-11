@@ -1,3 +1,4 @@
+import json
 import time
 from typing import Optional
 
@@ -19,6 +20,8 @@ MQTT_GATEWAY_COMMAND_TOPIC = f"{PREFIX}/gateways/{{}}/command"
 gateway_statuses = {}
 # เก็บเวลาล่าสุดที่โหนดส่งสัญญาณเข้ามา แยก Heartbeat ออกจาก DB Storage
 node_last_seen = {}
+# เก็บสถานะ online/offline ล่าสุดของโหนดสำหรับแจ้งเตือนการเปลี่ยนสถานะใน Health Monitor
+node_online_states = {}
 # เก็บสถานะล่าสุดของโหนดควบคุม สำหรับทำ Change-of-Value
 node_last_states = {}
 # เก็บค่าเซนเซอร์ล่าสุดของแต่ละโหนดใน RAM สำหรับแสดงบน KPI Summary Cards
@@ -35,6 +38,21 @@ def get_default_telemetry_interval(device_type: str) -> int:
     if (device_type or "").lower() in ("lighting", "air_control"):
         return 120  # Heartbeat ทุก 2 นาที บันทึก DB เฉพาะตอน ON/OFF เปลี่ยน
     return 300      # 5 นาที สำหรับ energy_node, multi_sensor, occupancy
+
+
+def parse_capabilities(raw_caps) -> dict:
+    caps = raw_caps
+    if isinstance(caps, str):
+        try:
+            caps = json.loads(caps)
+        except Exception:
+            caps = {}
+    if isinstance(caps, str):
+        try:
+            caps = json.loads(caps)
+        except Exception:
+            caps = {}
+    return dict(caps) if isinstance(caps, dict) else {}
 
 
 def upsert_ota_job(
