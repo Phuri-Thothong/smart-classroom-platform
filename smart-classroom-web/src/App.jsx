@@ -18,6 +18,7 @@ import DashboardTab from './components/DashboardTab';
 import OtaUpdateModal from './components/OtaUpdateModal';
 import FirmwareTab from './components/FirmwareTab';
 import ChangePasswordModal from './components/ChangePasswordModal';
+import GatewaysTab from './components/GatewaysTab';
 
 export default function App() {
   const { showToast } = useToast();
@@ -438,6 +439,16 @@ export default function App() {
               onOpenManageRooms={() => setIsManageRoomsOpen(true)}
               onOpenDeviceSetup={(device) => { setSetupDevice(device); setIsDeviceSetupOpen(true); }}
               onOpenOta={(target) => setOtaTarget(target)}
+            />
+          ) : effectiveTab === 'gateways' ? (
+            <GatewaysTab
+              roomsList={roomsList}
+              otaJobs={otaJobs}
+              onOpenOta={(target) => setOtaTarget(target)}
+              onGatewaysChanged={() => {
+                fetchGateways();
+                fetchDevices();
+              }}
             />
           ) : effectiveTab === 'automation' ? (
             <div className="max-w-7xl mx-auto space-y-6">

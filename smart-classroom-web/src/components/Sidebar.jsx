@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import {
-  LayoutDashboard, Clock, Users, Package, Zap, LogOut,
+  LayoutDashboard, Server, Clock, Users, Package, Zap, LogOut,
   Shield, Eye, Code2, KeyRound, X
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,10 +17,10 @@ export default function Sidebar({
   const { t } = useLanguage();
 
   const navTabs = isAdmin
-    ? ['dashboard', 'automation', 'users']
+    ? ['dashboard', 'gateways', 'automation', 'users']
     : isDeveloper
-      ? ['dashboard', 'automation', 'firmware']
-      : ['dashboard', 'automation'];
+      ? ['dashboard', 'gateways', 'automation', 'firmware']
+      : ['dashboard', 'gateways', 'automation'];
 
   // ปิด Drawer เมื่อกดปุ่ม Esc
   useEffect(() => {
@@ -39,6 +39,7 @@ export default function Sidebar({
 
   const renderTabIcon = (tab) => {
     if (tab === 'dashboard') return <LayoutDashboard className="mr-3 shrink-0" size={20} />;
+    if (tab === 'gateways') return <Server className="mr-3 shrink-0" size={20} />;
     if (tab === 'automation') return <Clock className="mr-3 shrink-0" size={20} />;
     if (tab === 'firmware') return <Package className="mr-3 shrink-0" size={20} />;
     return <Users className="mr-3 shrink-0" size={20} />;
