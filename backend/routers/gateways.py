@@ -9,6 +9,7 @@ from models import Gateway, Node, Room, Telemetry, AutomationRule, SystemLog, Us
 from schemas import (
     GatewayOtaRequest,
     GatewayUpdate,
+    GatewayWifiUpdateRequest,
     GatewayNodeBrief,
     GatewayDetailResponse,
 )
@@ -225,6 +226,63 @@ def reboot_gateway(
     )
     db.commit()
     return {"status": "reboot_sent", "gateway_id": gw_id, "topic": topic}
+
+
+@router.post("/{gateway_id}/wifi")
+def update_gateway_wifi(
+    gateway_id: str,
+    req: GatewayWifiUpdateRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    gw_id = gateway_id.strip()
+    if not gw_id:
+        raise HTTPException(status_code=400, detail="Invalid gateway_id")
+
+    if not mqtt_shared.mqtt_client:
+        raise HTTPException(status_code=503, detail="MQTT broker is not connected")
+
+    gw_status = mqtt_shared.gateway_statuses.get(gw_id, "offline")
+    if gw_status != "online":
+        raise HTTPException(status_code=409, detail=f"Gateway '{gw_id}' is currently offline")
+
+    active_ota = any(
+        j.get("status") == "in_progress"
+        and (j.get("gateway_id") == gw_id or (j.get("target_type") == "gateway" and j.get("target_id") == gw_id))
+        for j in mqtt_shared.ota_jobs.values()
+    )
+    if active_ota:
+        raise HTTPException(status_code=409, detail=f"Gateway '{gw_id}' is busy with an active OTA update")
+
+    topic = mqtt_shared.MQTT_GATEWAY_COMMAND_TOPIC.format(gw_id)
+    payload = {
+        "type": "wifi_config",
+        "payload": {
+            "gateway_id": gw_id,
+            "wifi_type": req.wifi_type,
+            "wifi_ssid": req.wifi_ssid,
+            "wifi_pass": req.wifi_pass,
+            "eap_identity": req.eap_identity if req.wifi_type == "1" else "",
+        },
+    }
+    mqtt_shared.mqtt_client.publish(topic, json.dumps(payload))
+
+    mode_label = "802.1x" if req.wifi_type == "1" else "Personal"
+    db.add(
+        SystemLog(
+            source="MANUAL",
+            log_type="ACTION",
+            message=f"Admin '{admin.username}' sent remote Wi-Fi config to '{gw_id}' (SSID: '{req.wifi_ssid}', mode: {mode_label})",
+        )
+    )
+    db.commit()
+    return {
+        "status": "wifi_config_sent",
+        "gateway_id": gw_id,
+        "wifi_ssid": req.wifi_ssid,
+        "wifi_type": req.wifi_type,
+        "topic": topic,
+    }
 
 
 @router.delete("/{gateway_id}")

@@ -27,6 +27,35 @@ class GatewayUpdate(BaseModel):
         return cleaned or None
 
 
+class GatewayWifiUpdateRequest(BaseModel):
+    wifi_type: Literal["0", "1"] = "0"
+    wifi_ssid: str = Field(..., min_length=1, max_length=64)
+    wifi_pass: str = Field(default="", max_length=128)
+    eap_identity: Optional[str] = Field(default="", max_length=128)
+
+    @field_validator("wifi_ssid")
+    @classmethod
+    def validate_ssid(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Wi-Fi SSID cannot be empty")
+        return cleaned
+
+    @field_validator("eap_identity")
+    @classmethod
+    def clean_identity(cls, v: Optional[str]) -> str:
+        return (v or "").strip()
+
+    @model_validator(mode="after")
+    def validate_enterprise_fields(self):
+        if self.wifi_type == "1":
+            if not self.eap_identity:
+                raise ValueError("PSU Passport (eap_identity) is required for Enterprise 802.1x Wi-Fi")
+            if not self.wifi_pass:
+                raise ValueError("Password is required for Enterprise 802.1x Wi-Fi")
+        return self
+    
+
 class GatewayNodeBrief(BaseModel):
     node_id: str
     device_name: Optional[str] = None

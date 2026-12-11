@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import ConfirmModal from './ConfirmModal';
+import WifiConfigModal from './WifiConfigModal';
 
 function formatBytes(bytes) {
   if (bytes === null || bytes === undefined || Number.isNaN(Number(bytes))) return '-';
@@ -86,6 +87,8 @@ export default function GatewaysTab({
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const [rebootingId, setRebootingId] = useState(null);
+  const [wifiTarget, setWifiTarget] = useState(null);
+  const [isSendingWifi, setIsSendingWifi] = useState(false);
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
     type: 'warning',
@@ -266,6 +269,65 @@ export default function GatewaysTab({
           showToast(t('toast.gatewayRebootError', { error: err.message }), 'error');
         } finally {
           setRebootingId(null);
+        }
+      },
+    });
+  };
+
+  const handleRequestWifiChange = (wifiPayload) => {
+    const modeLabel =
+      wifiPayload.wifi_type === '1'
+        ? t('gateways.wifiTypeEnterprise')
+        : t('gateways.wifiTypePersonal');
+
+    setConfirmState({
+      isOpen: true,
+      type: 'warning',
+      title: t('modals.confirm.changeWifiTitle'),
+      message: t('modals.confirm.changeWifiMsg', {
+        gatewayId: wifiPayload.gateway_id,
+        ssid: wifiPayload.wifi_ssid,
+        mode: modeLabel,
+      }),
+      confirmText: t('modals.confirm.yesChangeWifi'),
+      onConfirm: async () => {
+        setConfirmState((prev) => ({ ...prev, isOpen: false }));
+        setIsSendingWifi(true);
+        try {
+          const res = await authFetch(
+            `/gateways/${encodeURIComponent(wifiPayload.gateway_id)}/wifi`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                wifi_type: wifiPayload.wifi_type,
+                wifi_ssid: wifiPayload.wifi_ssid,
+                wifi_pass: wifiPayload.wifi_pass,
+                eap_identity: wifiPayload.eap_identity,
+              }),
+            }
+          );
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const detail = Array.isArray(data.detail)
+              ? data.detail.map((d) => d.msg).join(', ')
+              : data.detail;
+            throw new Error(detail || `HTTP ${res.status}`);
+          }
+
+          showToast(
+            t('toast.gatewayWifiSent', {
+              gatewayId: wifiPayload.gateway_id,
+              ssid: wifiPayload.wifi_ssid,
+            }),
+            'success'
+          );
+          setWifiTarget(null);
+          setTimeout(() => loadGateways(false), 2000);
+        } catch (err) {
+          showToast(t('toast.gatewayWifiError', { error: err.message }), 'error');
+        } finally {
+          setIsSendingWifi(false);
         }
       },
     });
@@ -546,6 +608,25 @@ export default function GatewaysTab({
 
                       {isAdmin && (
                         <>
+                          <button
+                            type="button"
+                            onClick={() => setWifiTarget(gw)}
+                            disabled={!isOnline || isOtaRunning || isRebooting}
+                            title={
+                              isOtaRunning
+                                ? t('dashboard.otaInProgress')
+                                : !isOnline
+                                  ? t('common.offline')
+                                  : t('gateways.btnWifi')
+                            }
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              !isOnline || isOtaRunning || isRebooting
+                                ? 'text-slate-300 bg-slate-50 cursor-not-allowed'
+                                : 'text-cyan-600 bg-cyan-50/70 hover:bg-cyan-100'
+                            }`}
+                          >
+                            <Wifi size={16} />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditModal(gw)}
@@ -877,6 +958,17 @@ export default function GatewaysTab({
         </div>
       )}
 
+      {isAdmin && (
+        <WifiConfigModal
+          key={wifiTarget ? `wifi-${wifiTarget.gateway_id}` : 'wifi-closed'}
+          isOpen={Boolean(wifiTarget)}
+          onClose={() => setWifiTarget(null)}
+          gateway={wifiTarget}
+          onSubmit={handleRequestWifiChange}
+          isSubmitting={isSendingWifi}
+        />
+      )}
+      
       <ConfirmModal
         isOpen={confirmState.isOpen}
         type={confirmState.type}

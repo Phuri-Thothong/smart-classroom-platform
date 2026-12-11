@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.4.0-S3"
+#define GW_FIRMWARE_VERSION "1.4.1-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -40,6 +40,8 @@ const size_t        NODE_OTA_MAX_BYTES     = 1966080UL;        // เพดา�
 const uint16_t      NODE_OTA_HTTP_PORT     = 8080;             // พอร์ต SoftAP HTTP Server สำหรับ Mode B
 const unsigned long NODE_OTA_HTTP_WAIT_MS  = 45000UL;          // เวลารอ Node ดึงไฟล์จาก SoftAP สูงสุด 45 วินาที
 const unsigned long GW_INFO_INTERVAL_MS    = 60000UL;          // ส่งข้อมูลสุขภาพ Gateway (/info) ทุก 60 วินาที
+const unsigned long WIFI_TEST_TIMEOUT_MS   = 25000UL;          // เวลารอเชื่อม Wi-Fi ใหม่สูงสุด 25 วินาที ก่อน Rollback
+const unsigned long WIFI_MQTT_VERIFY_MS    = 25000UL;          // เวลารอยืนยัน MQTT หลังต่อ Wi-Fi ใหม่ ก่อน Rollback
 
 const char* MQTT_BROKER   = "broker.hivemq.com";
 const int   MQTT_PORT     = 1883;
@@ -89,6 +91,17 @@ String pendingNodeOtaMode    = "auto"; // "auto" | "espnow" | "http"
 // ตัวแปรสถานะ Gateway Management (เฟส 5)
 unsigned long lastGwInfoTime = 0;
 bool pendingGatewayReboot    = false;
+
+// ตัวแปรสถานะ Remote Wi-Fi Config & Fail-safe Rollback (เฟส 5.2)
+bool pendingWifiUpdate          = false;
+String pendingWifiType          = "0";
+String pendingWifiSsid          = "";
+String pendingWifiPass          = "";
+String pendingWifiIdentity      = "";
+bool wifiPendingVerify          = false;
+unsigned long wifiVerifyStartMs = 0;
+bool wifiRollbackNotice         = false;
+String wifiRollbackReason       = "";
 
 // Forward Declarations
 void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len);
@@ -567,6 +580,72 @@ void publishGatewayInfo() {
   serializeJson(doc, out);
   String infoTopic = PREFIX + "/gateways/" + gateway_id + "/info";
   mqtt.publish(infoTopic.c_str(), out.c_str(), false);
+}
+
+void rollbackWifiConfigAndReboot(const String& reason) {
+  Serial.println("\n[WIFI-ROLLBACK] " + reason);
+  preferences.begin("gw_config", false);
+  String bakSsid = preferences.getString("bak_wifi_ssid", "");
+  if (bakSsid.length() > 0) {
+    preferences.putString("wifi_type", preferences.getString("bak_wifi_type", "0"));
+    preferences.putString("wifi_ssid", bakSsid);
+    preferences.putString("wifi_pass", preferences.getString("bak_wifi_pass", ""));
+    preferences.putString("eap_identity", preferences.getString("bak_eap_id", ""));
+    Serial.println("[WIFI-ROLLBACK] Restored previous Wi-Fi: " + bakSsid);
+  } else {
+    Serial.println("[WIFI-ROLLBACK] No backup Wi-Fi found in NVS!");
+  }
+  preferences.putBool("wifi_pending", false);
+  preferences.putBool("wifi_tried", false);
+  preferences.putBool("wifi_rb_flag", true);
+  preferences.putString("wifi_rb_reason", reason);
+  preferences.end();
+
+  delay(500);
+  ESP.restart();
+}
+
+void applyPendingWifiConfig() {
+  String newType = pendingWifiType;
+  String newSsid = pendingWifiSsid;
+  String newPass = pendingWifiPass;
+  String newId   = pendingWifiIdentity;
+
+  pendingWifiUpdate   = false;
+  pendingWifiType     = "0";
+  pendingWifiSsid     = "";
+  pendingWifiPass     = "";
+  pendingWifiIdentity = "";
+
+  if (newSsid.length() == 0) {
+    systemLog("ERROR", "[WIFI-CFG] Rejected empty SSID");
+    return;
+  }
+
+  systemLog("INFO", "[WIFI-CFG] Backing up '" + wifi_ssid + "' and switching to '" + newSsid +
+                    "' (" + (newType == "1" ? "802.1x" : "Personal") + "). Rebooting to test...");
+  mqtt.loop();
+
+  preferences.begin("gw_config", false);
+  // 1. สำรองค่า Wi-Fi ปัจจุบันที่ใช้งานได้จริงไว้ก่อน
+  preferences.putString("bak_wifi_type", wifi_type);
+  preferences.putString("bak_wifi_ssid", wifi_ssid);
+  preferences.putString("bak_wifi_pass", wifi_pass);
+  preferences.putString("bak_eap_id", eap_identity);
+
+  // 2. เขียนค่า Wi-Fi ใหม่พร้อมติดธงรอตรวจสอบหลังรีบูต
+  preferences.putString("wifi_type", newType);
+  preferences.putString("wifi_ssid", newSsid);
+  preferences.putString("wifi_pass", newPass);
+  preferences.putString("eap_identity", newId);
+  preferences.putBool("wifi_pending", true);
+  preferences.putBool("wifi_tried", false);
+  preferences.putBool("wifi_rb_flag", false);
+  preferences.putString("wifi_rb_reason", "");
+  preferences.end();
+
+  delay(500);
+  ESP.restart();
 }
 
 // ==========================================
@@ -1352,10 +1431,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // --- 1.5 คำสั่งจัดการ Gateway (เฟส 5: Reboot / Refresh Info) ---
+  // --- 1.5 คำสั่งจัดการ Gateway (เฟส 5: Reboot / Refresh Info / Remote Wi-Fi) ---
   String gwCmdTopic = PREFIX + "/gateways/" + gateway_id + "/command";
   if (topicStr == gwCmdTopic) {
-    StaticJsonDocument<512> doc;
+    StaticJsonDocument<768> doc;
     DeserializationError err = deserializeJson(doc, payloadStr);
     if (err) {
       systemLog("ERROR", "[GW-CMD] Invalid command JSON: " + String(err.c_str()));
@@ -1368,12 +1447,50 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     action.toLowerCase();
 
     if (cmdType == "reboot" || action == "reboot") {
-      if (otaInProgress || pendingGatewayOta || pendingNodeOta) {
-        systemLog("WARN", "[GW-CMD] Remote reboot rejected while OTA is in progress");
+      if (otaInProgress || pendingGatewayOta || pendingNodeOta || pendingWifiUpdate) {
+        systemLog("WARN", "[GW-CMD] Remote reboot rejected while another task is in progress");
         return;
       }
       pendingGatewayReboot = true;
       systemLog("INFO", "[GW-CMD] Remote reboot command received -> Rebooting Gateway...");
+      return;
+    }
+
+    if (cmdType == "wifi_config" || action == "wifi_config") {
+      if (otaInProgress || pendingGatewayOta || pendingNodeOta || pendingGatewayReboot || pendingWifiUpdate) {
+        systemLog("WARN", "[WIFI-CFG] Remote Wi-Fi change rejected while another task is in progress");
+        return;
+      }
+
+      JsonObject p = doc.containsKey("payload") ? doc["payload"].as<JsonObject>() : doc.as<JsonObject>();
+      String newType = p["wifi_type"] | "0";
+      String newSsid = p["wifi_ssid"] | "";
+      String newPass = p["wifi_pass"] | "";
+      String newId   = p["eap_identity"] | "";
+      newSsid.trim();
+      newId.trim();
+
+      if (newType != "0" && newType != "1") {
+        systemLog("ERROR", "[WIFI-CFG] Invalid wifi_type: " + newType);
+        return;
+      }
+      if (newSsid.length() == 0) {
+        systemLog("ERROR", "[WIFI-CFG] Missing wifi_ssid in payload");
+        return;
+      }
+      if (newType == "1" && (newId.length() == 0 || newPass.length() == 0)) {
+        systemLog("ERROR", "[WIFI-CFG] Enterprise 802.1x requires eap_identity and wifi_pass");
+        return;
+      }
+
+      pendingWifiType     = newType;
+      pendingWifiSsid     = newSsid;
+      pendingWifiPass     = newPass;
+      pendingWifiIdentity = (newType == "1") ? newId : "";
+      pendingWifiUpdate   = true;
+
+      systemLog("INFO", "[WIFI-CFG] Remote Wi-Fi update queued -> SSID: '" + newSsid +
+                        "' (" + (newType == "1" ? "802.1x" : "Personal") + ")");
       return;
     }
 
@@ -1672,6 +1789,11 @@ void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len
 // NON-BLOCKING WI-FI & MQTT RECOVERY
 // ==========================================
 void handleNetworkRecovery(unsigned long now) {
+  // หากกำลังทดสอบ Wi-Fi ใหม่ แต่ไม่สามารถเชื่อม MQTT ได้ภายใน 25 วินาที -> Rollback ทันที
+  if (wifiPendingVerify && !mqtt.connected() && (now - wifiVerifyStartMs >= WIFI_MQTT_VERIFY_MS)) {
+    rollbackWifiConfigAndReboot("Connected to '" + wifi_ssid + "' but MQTT broker unreachable (25s)");
+    return;
+  }
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiDisconnectedAt == 0) {
       wifiDisconnectedAt = now;
@@ -1718,6 +1840,28 @@ void handleNetworkRecovery(unsigned long now) {
         mqtt.publish(statusTopic.c_str(), onlinePayload.c_str(), true);
         publishGatewayInfo();
         lastGwInfoTime = now;
+        if (wifiPendingVerify) {
+          wifiPendingVerify = false;
+          preferences.begin("gw_config", false);
+          preferences.putBool("wifi_pending", false);
+          preferences.putBool("wifi_tried", false);
+          preferences.remove("bak_wifi_pass");
+          preferences.end();
+          systemLog("INFO", "[WIFI-CFG] Switched Wi-Fi successfully to '" + wifi_ssid +
+                            "' (IP:" + WiFi.localIP().toString() +
+                            ", Ch:" + String(WiFi.channel()) +
+                            ", RSSI:" + String(WiFi.RSSI()) + "dBm)");
+        } else if (wifiRollbackNotice) {
+          wifiRollbackNotice = false;
+          String reasonCopy = wifiRollbackReason;
+          wifiRollbackReason = "";
+          preferences.begin("gw_config", false);
+          preferences.putBool("wifi_rb_flag", false);
+          preferences.putString("wifi_rb_reason", "");
+          preferences.end();
+          systemLog("WARN", "[WIFI-ROLLBACK] Reverted to previous Wi-Fi '" + wifi_ssid +
+                            "' (" + reasonCopy + ")");
+        }
         String bootSummary = "[MQTT] S3 Gateway online (FW:" + String(GW_FIRMWARE_VERSION) +
                              ", Part:" + getRunningPartitionLabel() +
                              ", Ch:" + String(WiFi.channel()) +
@@ -1784,6 +1928,10 @@ void setup() {
   wifi_ssid = preferences.getString("wifi_ssid", "");
   wifi_pass = preferences.getString("wifi_pass", "");
   eap_identity = preferences.getString("eap_identity", "");
+  bool wifiPending   = preferences.getBool("wifi_pending", false);
+  bool wifiTried     = preferences.getBool("wifi_tried", false);
+  wifiRollbackNotice = preferences.getBool("wifi_rb_flag", false);
+  wifiRollbackReason = preferences.getString("wifi_rb_reason", "");
   preferences.end();
 
   if (!is_configured) {
@@ -1825,6 +1973,19 @@ void setup() {
   }
   esp_now_register_recv_cb(OnDataRecv);
 #else
+  if (wifiPending) {
+    if (wifiTried) {
+      // รอบทดสอบก่อนหน้า Crash หรือติด Watchdog -> ถอยกลับ Wi-Fi เดิมทันที
+      rollbackWifiConfigAndReboot("Crash/WDT while testing SSID '" + wifi_ssid + "'");
+    } else {
+      // บันทึกว่าเริ่มลองแล้วก่อนเรียก WiFi.begin เพื่อกัน Crash Loop
+      preferences.begin("gw_config", false);
+      preferences.putBool("wifi_tried", true);
+      preferences.end();
+      wifiPendingVerify = true;
+      Serial.println("[WIFI-CFG] Testing new Wi-Fi '" + wifi_ssid + "' (Fail-safe rollback armed: 25s)");
+    }
+  }
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
   WiFi.disconnect(true);
@@ -1850,15 +2011,22 @@ void setup() {
 
   Serial.print("[Wi-Fi] Connecting to " + wifi_ssid);
   unsigned long wifiBootStart = millis();
+  unsigned long bootTimeoutMs = wifiPendingVerify ? WIFI_TEST_TIMEOUT_MS : WIFI_BOOT_TIMEOUT_MS;
   while (WiFi.status() != WL_CONNECTED) {
     esp_task_wdt_reset();
-    if (millis() - wifiBootStart >= WIFI_BOOT_TIMEOUT_MS) {
+    if (millis() - wifiBootStart >= bootTimeoutMs) {
+      if (wifiPendingVerify) {
+        rollbackWifiConfigAndReboot("Cannot connect to SSID '" + wifi_ssid + "' within 25s");
+      }
       Serial.println("\n[Wi-Fi] Boot connect timeout (60s) -> Rebooting Gateway...");
       delay(500);
       ESP.restart();
     }
     delay(500);
     Serial.print(".");
+  }
+  if (wifiPendingVerify) {
+    wifiVerifyStartMs = millis();
   }
   Serial.printf("\n[Wi-Fi] Connected! IP: %s | Channel: %d | MAC: %s\n",
                 WiFi.localIP().toString().c_str(), WiFi.channel(), WiFi.macAddress().c_str());
@@ -1894,6 +2062,12 @@ void loop() {
     mqtt.loop();
     delay(400);
     ESP.restart();
+    return;
+  }
+
+  // 1.6 ทำงานคำสั่งเปลี่ยน Wi-Fi ระยะไกลพร้อมสำรองค่าเดิม (เฟส 5.2)
+  if (pendingWifiUpdate && !otaInProgress) {
+    applyPendingWifiConfig();
     return;
   }
 
