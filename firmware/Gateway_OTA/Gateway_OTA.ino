@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.3.2-S3"
+#define GW_FIRMWARE_VERSION "1.4.0-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -39,6 +39,7 @@ const unsigned long OTA_STREAM_TIMEOUT_MS  = 20000UL;          // ดาวน�
 const size_t        NODE_OTA_MAX_BYTES     = 1966080UL;        // เพดานไฟล์ Node .bin (1.9 MB ตาม Minimal SPIFFS)
 const uint16_t      NODE_OTA_HTTP_PORT     = 8080;             // พอร์ต SoftAP HTTP Server สำหรับ Mode B
 const unsigned long NODE_OTA_HTTP_WAIT_MS  = 45000UL;          // เวลารอ Node ดึงไฟล์จาก SoftAP สูงสุด 45 วินาที
+const unsigned long GW_INFO_INTERVAL_MS    = 60000UL;          // ส่งข้อมูลสุขภาพ Gateway (/info) ทุก 60 วินาที
 
 const char* MQTT_BROKER   = "broker.hivemq.com";
 const int   MQTT_PORT     = 1883;
@@ -84,6 +85,10 @@ String pendingNodeOtaUrl     = "";
 String pendingNodeOtaVersion = "";
 String pendingNodeOtaMd5     = "";
 String pendingNodeOtaMode    = "auto"; // "auto" | "espnow" | "http"
+
+// ตัวแปรสถานะ Gateway Management (เฟส 5)
+unsigned long lastGwInfoTime = 0;
+bool pendingGatewayReboot    = false;
 
 // Forward Declarations
 void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len);
@@ -536,6 +541,32 @@ void publishOtaProgress(const String& targetType, const String& targetId,
                    : (PREFIX + "/nodes/" + targetId + "/ota/progress");
   mqtt.publish(topic.c_str(), out.c_str());
   mqtt.loop();
+}
+
+void publishGatewayInfo() {
+  if (!mqtt.connected()) return;
+
+  StaticJsonDocument<768> doc;
+  doc["gateway_id"]        = gateway_id;
+  doc["room_id"]           = room_id;
+  doc["firmware_version"]  = GW_FIRMWARE_VERSION;
+  doc["partition_slot"]    = getRunningPartitionLabel();
+  doc["wifi_ssid"]         = wifi_ssid;
+  doc["wifi_type"]         = wifi_type;
+  doc["wifi_channel"]      = WiFi.channel();
+  doc["wifi_rssi"]         = WiFi.RSSI();
+  doc["ip_address"]        = WiFi.localIP().toString();
+  doc["mac_address"]       = WiFi.macAddress();
+  doc["free_heap"]         = ESP.getFreeHeap();
+  doc["free_psram"]        = psramFound() ? ESP.getFreePsram() : 0;
+  doc["uptime_sec"]        = millis() / 1000UL;
+  doc["reset_reason"]      = bootResetReason;
+  doc["cached_node_count"] = nodeCount;
+
+  String out;
+  serializeJson(doc, out);
+  String infoTopic = PREFIX + "/gateways/" + gateway_id + "/info";
+  mqtt.publish(infoTopic.c_str(), out.c_str(), false);
 }
 
 // ==========================================
@@ -1321,6 +1352,41 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
+  // --- 1.5 คำสั่งจัดการ Gateway (เฟส 5: Reboot / Refresh Info) ---
+  String gwCmdTopic = PREFIX + "/gateways/" + gateway_id + "/command";
+  if (topicStr == gwCmdTopic) {
+    StaticJsonDocument<512> doc;
+    DeserializationError err = deserializeJson(doc, payloadStr);
+    if (err) {
+      systemLog("ERROR", "[GW-CMD] Invalid command JSON: " + String(err.c_str()));
+      return;
+    }
+
+    String cmdType = doc["type"] | "";
+    cmdType.toLowerCase();
+    String action = doc["payload"]["action"] | "";
+    action.toLowerCase();
+
+    if (cmdType == "reboot" || action == "reboot") {
+      if (otaInProgress || pendingGatewayOta || pendingNodeOta) {
+        systemLog("WARN", "[GW-CMD] Remote reboot rejected while OTA is in progress");
+        return;
+      }
+      pendingGatewayReboot = true;
+      systemLog("INFO", "[GW-CMD] Remote reboot command received -> Rebooting Gateway...");
+      return;
+    }
+
+    if (cmdType == "refresh_info" || action == "refresh_info") {
+      publishGatewayInfo();
+      lastGwInfoTime = millis();
+      return;
+    }
+
+    systemLog("WARN", "[GW-CMD] Unknown gateway command: " + cmdType);
+    return;
+  }
+
   // --- 2. คำสั่ง Config / Command / OTA สำหรับ Nodes ---
   int lastSlash = topicStr.lastIndexOf('/');
   int secondLastSlash = topicStr.lastIndexOf('/', lastSlash - 1);
@@ -1650,6 +1716,8 @@ void handleNetworkRecovery(unsigned long now) {
         publishOtaProgress("gateway", gateway_id, "completed", 100, "http", GW_FIRMWARE_VERSION, "Online", "success");
 
         mqtt.publish(statusTopic.c_str(), onlinePayload.c_str(), true);
+        publishGatewayInfo();
+        lastGwInfoTime = now;
         String bootSummary = "[MQTT] S3 Gateway online (FW:" + String(GW_FIRMWARE_VERSION) +
                              ", Part:" + getRunningPartitionLabel() +
                              ", Ch:" + String(WiFi.channel()) +
@@ -1669,6 +1737,7 @@ void handleNetworkRecovery(unsigned long now) {
         mqtt.subscribe((PREFIX + "/nodes/+/command").c_str());
         mqtt.subscribe((PREFIX + "/nodes/+/ota").c_str());
         mqtt.subscribe((PREFIX + "/gateways/" + gateway_id + "/ota").c_str());
+        mqtt.subscribe((PREFIX + "/gateways/" + gateway_id + "/command").c_str());
       } else {
         Serial.print(" FAILED, rc=");
         Serial.print(mqtt.state());
@@ -1818,6 +1887,16 @@ void loop() {
   // 1. ดูแลการเชื่อมต่อ Wi-Fi และ MQTT แบบไม่บล็อก
   handleNetworkRecovery(now);
 
+  // 1.5 ทำงานคำสั่ง Remote Reboot (เฟส 5)
+  if (pendingGatewayReboot && !otaInProgress) {
+    pendingGatewayReboot = false;
+    systemLog("INFO", "[GW-CMD] Executing remote reboot now...");
+    mqtt.loop();
+    delay(400);
+    ESP.restart();
+    return;
+  }
+
   // 2. ทำงาน Gateway Self-OTA (เฟส 2)
   if (pendingGatewayOta && WiFi.status() == WL_CONNECTED) {
     performGatewaySelfOta();
@@ -1850,6 +1929,11 @@ void loop() {
         sendBuiltInTelemetry(gateway_id + vNodes[i].suffix, vNodes[i].status);
         vNodes[i].last_tel_time = now;
       }
+    }
+    // 6. ส่งข้อมูลสุขภาพ Gateway (/info) เป็นระยะทุก 60 วินาที (เฟส 5)
+    if (!otaInProgress && (now - lastGwInfoTime >= GW_INFO_INTERVAL_MS)) {
+      publishGatewayInfo();
+      lastGwInfoTime = now;
     }
   }
 #endif
