@@ -508,11 +508,6 @@ export default function DashboardTab({
     return map;
   }, [otaJobs]);
 
-  const hasGatewayOtaRunning = useMemo(
-    () => otaJobs.some(job => job.target_type === 'gateway' && job.status === 'in_progress'),
-    [otaJobs]
-  );
-
   const getOtaStageLabel = (job) => {
     if (job.status === 'error' && job.message) return job.message;
     const key = `dashboard.otaStages.${job.stage}`;
@@ -816,26 +811,13 @@ export default function DashboardTab({
                   <option key={room} value={room}>{room === 'All' ? t('common.allRooms') : `${t('common.room')} ${room}`}</option>
                 ))}
               </select>
-              {canOperateOta && (
+              {isAdmin && (
                 <div className="flex items-center gap-1 border-l pl-2 border-slate-200 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onOpenOta?.({ type: 'gateway' })}
-                    disabled={hasGatewayOtaRunning}
-                    className={`p-1.5 rounded-md transition-colors ${hasGatewayOtaRunning ? 'text-indigo-500 bg-indigo-50 cursor-wait' : 'text-indigo-600 hover:bg-indigo-50'}`}
-                    title={hasGatewayOtaRunning ? t('dashboard.otaInProgress') : t('dashboard.gatewayOta')}
-                  >
-                    {hasGatewayOtaRunning ? <RefreshCw size={18} className="animate-spin" /> : <Upload size={18} />}
+                  <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
+                    <ShieldAlert size={18} />
                   </button>
-                  {isAdmin && (
-                    <>
-                      <button type="button" onClick={() => setIsBlocklistOpen(true)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors" title={t('dashboard.viewBlocklist')}>
-                        <ShieldAlert size={18} />
-                      </button>
-                      <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title={t('dashboard.addRoom')}><Plus size={18} /></button>
-                      <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title={t('dashboard.manageRooms')}><Edit3 size={18} /></button>
-                    </>
-                  )}
+                  <button type="button" onClick={onOpenAddRoom} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title={t('dashboard.addRoom')}><Plus size={18} /></button>
+                  <button type="button" onClick={onOpenManageRooms} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-colors" title={t('dashboard.manageRooms')}><Edit3 size={18} /></button>
                 </div>
               )}
             </div>

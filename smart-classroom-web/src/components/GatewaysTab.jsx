@@ -272,13 +272,16 @@ export default function GatewaysTab({
   };
 
   const handleRequestDelete = (gw) => {
+    const virtualCount = gw.virtual_nodes || 0;
+    const externalCount = Math.max(0, (gw.total_nodes || 0) - virtualCount);
     setConfirmState({
       isOpen: true,
       type: 'danger',
       title: t('modals.confirm.deleteGatewayTitle'),
       message: t('modals.confirm.deleteGatewayMsg', {
         gatewayId: gw.gateway_id,
-        count: gw.total_nodes || 0,
+        virtualCount,
+        externalCount,
       }),
       confirmText: t('common.yesDelete'),
       onConfirm: async () => {
@@ -289,7 +292,14 @@ export default function GatewaysTab({
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-          showToast(t('toast.gatewayDeleted', { gatewayId: gw.gateway_id }), 'success');
+          showToast(
+            t('toast.gatewayDeleted', {
+              gatewayId: gw.gateway_id,
+              virtualCount: data.deleted_virtual_nodes ?? virtualCount,
+              externalCount: data.unlinked_nodes ?? externalCount,
+            }),
+            'success'
+          );
           await loadGateways(false);
           onGatewaysChanged?.();
         } catch (err) {

@@ -5,7 +5,7 @@ from typing import Literal, List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
-from models import Gateway, Node, Room, SystemLog, User, FirmwareRelease
+from models import Gateway, Node, Room, Telemetry, AutomationRule, SystemLog, User, FirmwareRelease
 from schemas import (
     GatewayOtaRequest,
     GatewayUpdate,
@@ -244,17 +244,47 @@ def delete_gateway(
         )
 
     gw = db.query(Gateway).filter(Gateway.gateway_id == gw_id).first()
-    linked_nodes = db.query(Node).filter(Node.gateway_id == gw_id).all()
+    linked_by_gw = db.query(Node).filter(Node.gateway_id == gw_id).all()
+    virtual_by_prefix = db.query(Node).filter(Node.node_id.startswith(f"{gw_id}-")).all()
+
+    node_map = {n.node_id: n for n in linked_by_gw}
+    for n in virtual_by_prefix:
+        if n.node_id.startswith(f"{gw_id}-"):
+            node_map[n.node_id] = n
+
+    related_nodes = list(node_map.values())
     in_memory = gw_id in mqtt_shared.gateway_statuses
 
-    if not gw and not linked_nodes and not in_memory:
+    if not gw and not related_nodes and not in_memory:
         raise HTTPException(status_code=404, detail=f"Gateway '{gw_id}' not found")
 
     if gw:
         db.delete(gw)
 
+    virtual_nodes = [n for n in related_nodes if n.node_id.startswith(f"{gw_id}-")]
+    external_nodes = [n for n in related_nodes if not n.node_id.startswith(f"{gw_id}-")]
+    virtual_ids = [n.node_id for n in virtual_nodes]
+
+    # ลบแถวที่อ้างอิงโหนดในตัวออกก่อน เพื่อไม่ให้ติด ForeignKeyViolation กรณี DB เดิมไม่ได้ตั้ง ON DELETE CASCADE
+    if virtual_ids:
+        db.query(Telemetry).filter(Telemetry.node_id.in_(virtual_ids)).delete(synchronize_session=False)
+        db.query(AutomationRule).filter(
+            (AutomationRule.sensor_node_id.in_(virtual_ids)) | (AutomationRule.target_node_id.in_(virtual_ids))
+        ).delete(synchronize_session=False)
+        db.flush()
+
+    deleted_virtual_count = 0
+    for n in virtual_nodes:
+        mqtt_shared.node_last_seen.pop(n.node_id, None)
+        mqtt_shared.node_last_states.pop(n.node_id, None)
+        mqtt_shared.node_last_telemetry.pop(n.node_id, None)
+        mqtt_shared.node_online_states.pop(n.node_id, None)
+        mqtt_shared.dismiss_ota_job("node", n.node_id)
+        db.delete(n)
+        deleted_virtual_count += 1
+
     unlinked_count = 0
-    for n in linked_nodes:
+    for n in external_nodes:
         n.gateway_id = None
         unlinked_count += 1
 
@@ -270,13 +300,17 @@ def delete_gateway(
         SystemLog(
             source="MANUAL",
             log_type="WARN",
-            message=f"Admin '{admin.username}' deleted offline gateway '{gw_id}' (unlinked {unlinked_count} node(s))",
+            message=(
+                f"Admin '{admin.username}' deleted offline gateway '{gw_id}' "
+                f"(deleted {deleted_virtual_count} built-in node(s), unlinked {unlinked_count} external node(s))"
+            ),
         )
     )
     db.commit()
     return {
         "status": "deleted",
         "gateway_id": gw_id,
+        "deleted_virtual_nodes": deleted_virtual_count,
         "unlinked_nodes": unlinked_count,
     }
 

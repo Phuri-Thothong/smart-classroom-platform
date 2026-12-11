@@ -541,7 +541,7 @@ export default {
       rebootGatewayMsg: 'Send a remote reboot command to {{gatewayId}}? It will briefly go offline for about 5–10 seconds while reconnecting.',
       yesReboot: 'Yes, Reboot',
       deleteGatewayTitle: 'Delete Offline Gateway?',
-      deleteGatewayMsg: 'Remove {{gatewayId}} from the platform? ({{count}} linked node(s) will be unlinked without deleting telemetry history.)',
+      deleteGatewayMsg: 'Remove {{gatewayId}} from the platform? {{virtualCount}} built-in virtual node(s) will be permanently deleted, and {{externalCount}} external node(s) will be unlinked (telemetry preserved).',
     },
   },
   toast: {
@@ -590,7 +590,7 @@ export default {
     gatewayUpdateError: 'Failed to update gateway: {{error}}',
     gatewayRebootSent: 'Remote reboot command sent to {{gatewayId}}',
     gatewayRebootError: 'Failed to reboot gateway: {{error}}',
-    gatewayDeleted: 'Deleted gateway {{gatewayId}}',
+    gatewayDeleted: 'Deleted {{gatewayId}} (removed {{virtualCount}} built-in, unlinked {{externalCount}} external node(s))',
     gatewayDeleteError: 'Failed to delete gateway: {{error}}',
   },
 };

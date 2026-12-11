@@ -541,7 +541,7 @@ export default {
       rebootGatewayMsg: 'ต้องการส่งคำสั่งรีบูตระยะไกลไปยัง {{gatewayId}} หรือไม่? บอร์ดจะออฟไลน์ชั่วคราวประมาณ 5–10 วินาทีแล้วเชื่อมต่อกลับอัตโนมัติ',
       yesReboot: 'ยืนยัน รีบูตเลย',
       deleteGatewayTitle: 'ยืนยันการลบเกตเวย์ที่ออฟไลน์?',
-      deleteGatewayMsg: 'ต้องการลบ {{gatewayId}} ออกจากระบบหรือไม่? (โหนดที่ผูกอยู่ {{count}} ตัวจะถูกปลดการผูกโดยไม่ลบประวัติข้อมูลเซนเซอร์)',
+      deleteGatewayMsg: 'ต้องการลบ {{gatewayId}} ออกจากระบบหรือไม่? ระบบจะลบโหนดในตัว (Built-in) {{virtualCount}} ตัวออกถาวร และปลดการผูกโหนดภายนอก {{externalCount}} ตัว (ยังคงเก็บประวัติข้อมูลเซนเซอร์ไว้)',
     },
   },
   toast: {
@@ -590,7 +590,7 @@ export default {
     gatewayUpdateError: 'อัปเดตเกตเวย์ไม่สำเร็จ: {{error}}',
     gatewayRebootSent: 'ส่งคำสั่งรีบูตไปยัง {{gatewayId}} แล้ว',
     gatewayRebootError: 'สั่งรีบูตเกตเวย์ไม่สำเร็จ: {{error}}',
-    gatewayDeleted: 'ลบเกตเวย์ {{gatewayId}} เรียบร้อยแล้ว',
+    gatewayDeleted: 'ลบ {{gatewayId}} เรียบร้อยแล้ว (ลบโหนดในตัว {{virtualCount}} ตัว, ปลดผูกโหนดภายนอก {{externalCount}} ตัว)',
     gatewayDeleteError: 'ลบเกตเวย์ไม่สำเร็จ: {{error}}',
   },
 };
