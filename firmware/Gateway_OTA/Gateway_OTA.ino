@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.4.2-S3"
+#define GW_FIRMWARE_VERSION "1.4.3-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -1176,9 +1176,11 @@ bool runNodeOtaModeB(const String& nodeId, const uint8_t targetMac[6],
                     " (SSID:" + apSsid + ", Ch:" + String(staChannel) + ", Port:" + String(NODE_OTA_HTTP_PORT) + ")");
 
   // เปิด SoftAP บนช่องเดียวกับ STA เพื่อไม่ให้ Wi-Fi และ MQTT หลุด
+  WiFi.persistent(false);
   WiFi.mode(WIFI_AP_STA);
   if (!WiFi.softAP(apSsid.c_str(), apPass.c_str(), staChannel, 0, 2)) {
     systemLog("ERROR", "[OTA-B] Failed to start SoftAP");
+    WiFi.mode(WIFI_STA);
     return false;
   }
   delay(300);
@@ -1302,6 +1304,7 @@ bool runNodeOtaModeB(const String& nodeId, const uint8_t targetMac[6],
 
   otaHttpServer.stop();
   WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
 
   if (httpServedOk) {
     unsigned long elapsedSec = (millis() - waitStart) / 1000UL;
@@ -1963,6 +1966,7 @@ void setup() {
 
   if (!is_configured) {
     Serial.println("\n[SYSTEM] Gateway not configured. Starting Setup Portal...");
+    WiFi.persistent(false);
     WiFi.mode(WIFI_AP);
     WiFi.softAP("SmartClass-Gateway-Setup");
     Serial.println("Connect to Wi-Fi: SmartClass-Gateway-Setup");
@@ -2015,8 +2019,9 @@ void setup() {
   }
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
+  WiFi.softAPdisconnect(true);
   WiFi.disconnect(true);
-  WiFi.mode(WIFI_AP_STA);
+  WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
 
   if (wifi_type == "1") {
