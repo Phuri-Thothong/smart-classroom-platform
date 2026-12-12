@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ServerCrash, Server, Lightbulb, Wind, CheckCircle, Activity, Filter, Plus, UserCheck, Trash2, AlertTriangle, Settings, Edit3, Thermometer, Power, Terminal, ChevronDown, X, RotateCcw, ShieldAlert, Download, Clock, Cpu, Users, Sun, Upload, RefreshCw } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ConfirmModal from './ConfirmModal';
@@ -76,6 +76,7 @@ export default function DashboardTab({
   const [telemetryData, setTelemetryData] = useState([]);
   const [systemLogs, setSystemLogs] = useState([]);
   const [optimisticStates, setOptimisticStates] = useState({});
+  const optimisticTimersRef = useRef({});
   const [manualSync, setManualSync] = useState({ baseDevices: null, data: null });
   const [logFilter, setLogFilter] = useState('ALL');
   const [selectedGraphNode, setSelectedGraphNode] = useState('');
@@ -103,10 +104,51 @@ export default function DashboardTab({
     const source = manualSync.baseDevices === devices && manualSync.data ? manualSync.data : devices;
     return source.map(d =>
       optimisticStates[d.node_id] !== undefined
-        ? { ...d, device_state: optimisticStates[d.node_id] }
+        ? { ...d, device_state: optimisticStates[d.node_id].state }
         : d
     );
   }, [devices, manualSync, optimisticStates]);
+
+  useEffect(() => {
+    const timers = optimisticTimersRef.current;
+    return () => {
+      Object.values(timers).forEach(clearTimeout);
+    };
+  }, []);
+
+  useEffect(() => {
+    const matchedIds = Object.keys(optimisticStates).filter(nodeId => {
+      const entry = optimisticStates[nodeId];
+      if (!entry || entry.baseDevices === devices) return false;
+      const dev = devices.find(d => d.node_id === nodeId);
+      return Boolean(dev && dev.device_state === entry.state);
+    });
+    if (matchedIds.length === 0) return;
+
+    const timer = setTimeout(() => {
+      matchedIds.forEach(id => {
+        if (optimisticTimersRef.current[id]) {
+          clearTimeout(optimisticTimersRef.current[id]);
+          delete optimisticTimersRef.current[id];
+        }
+      });
+      setOptimisticStates(prev => {
+        let changed = false;
+        const next = { ...prev };
+        matchedIds.forEach(id => {
+          const entry = next[id];
+          const dev = devices.find(d => d.node_id === id);
+          if (entry && entry.baseDevices !== devices && dev && dev.device_state === entry.state) {
+            delete next[id];
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [devices, optimisticStates]);
 
   const refreshDevicesNow = useCallback(() => {
     const snapshotBase = devices;
@@ -444,16 +486,28 @@ export default function DashboardTab({
 
   const handleToggle = (nodeId, currentIsOn) => {
     const nextState = currentIsOn ? 'OFF' : 'ON';
-    setOptimisticStates(prev => ({ ...prev, [nodeId]: nextState }));
+    setOptimisticStates(prev => ({
+      ...prev,
+      [nodeId]: { state: nextState, baseDevices: devices },
+    }));
+
+    if (optimisticTimersRef.current[nodeId]) {
+      clearTimeout(optimisticTimersRef.current[nodeId]);
+    }
+
     onToggleDevice(nodeId, currentIsOn);
-    setTimeout(() => {
+
+    // คงสถานะชั่วคราวสูงสุด 10 วินาที (ครอบคลุมรอบ Poll 5s + MQTT/Supabase)
+    // หากรอบ Poll ยืนยันสถานะใหม่ก่อนครบเวลา useEffect จะล้างให้อัตโนมัติทันที
+    optimisticTimersRef.current[nodeId] = setTimeout(() => {
+      delete optimisticTimersRef.current[nodeId];
       setOptimisticStates(prev => {
         if (!(nodeId in prev)) return prev;
         const next = { ...prev };
         delete next[nodeId];
         return next;
       });
-    }, 3000);
+    }, 10000);
   };
 
   const handleReject = (deviceId) => {
