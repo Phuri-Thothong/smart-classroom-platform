@@ -316,17 +316,33 @@ def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
             )
             if latest_tel and latest_tel.timestamp:
                 try:
-                    if isinstance(latest_tel.timestamp, str):
-                        tel_time = datetime.fromisoformat(latest_tel.timestamp.replace("Z", "+00:00"))
+                    if isinstance(val, bool):
+                        val_str = "TRUE" if val else "FALSE"
+                        thres_str = str(thres).strip().upper()
+                        if rule.condition_operator == "==":
+                            trigger = val_str == thres_str
+                        elif rule.condition_operator == "!=":
+                            trigger = val_str != thres_str
                     else:
-                        tel_time = latest_tel.timestamp
-                    if tel_time.tzinfo is not None:
-                        tel_time = tel_time.astimezone(timezone.utc).replace(tzinfo=None)
-                    diff_utc = abs((datetime.utcnow() - tel_time).total_seconds())
-                    diff_local = abs((datetime.now() - tel_time).total_seconds())
-                    if min(diff_utc, diff_local) <= t_timeout:
-                        is_target_online = True
-                except Exception:
+                        if rule.condition_operator == "==":
+                            try:
+                                trigger = float(val) == float(thres)
+                            except (ValueError, TypeError):
+                                trigger = str(val).strip().upper() == str(thres).strip().upper()
+                        else:
+                            val_f = float(val)
+                            thres_f = float(thres)
+                            if rule.condition_operator == ">":
+                                trigger = val_f > thres_f
+                            elif rule.condition_operator == ">=":
+                                trigger = val_f >= thres_f
+                            elif rule.condition_operator == "<":
+                                trigger = val_f < thres_f
+                            elif rule.condition_operator == "<=":
+                                trigger = val_f <= thres_f
+                            elif rule.condition_operator == "!=":
+                                trigger = val_f != thres_f
+                except (ValueError, TypeError):
                     pass
 
         gw_status = mqtt_shared.gateway_statuses.get(target_node.gateway_id, "offline")

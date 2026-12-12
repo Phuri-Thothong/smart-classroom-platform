@@ -6,6 +6,25 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
 
+const SENSOR_UNITS = {
+  temperature: '°C',
+  humidity: '%',
+  light_lux: 'lx',
+  power_usage_watts: 'W',
+};
+
+const getNodeGpioConfig = (node) => {
+  if (!node?.capabilities) return {};
+  try {
+    const caps = typeof node.capabilities === 'string'
+      ? JSON.parse(node.capabilities)
+      : node.capabilities;
+    return caps?.gpio_config || {};
+  } catch {
+    return {};
+  }
+};
+
 export default function RuleManager({ devices }) {
   const { showToast } = useToast();
   const { isAdmin } = useAuth();
@@ -44,16 +63,75 @@ export default function RuleManager({ devices }) {
     return () => { isMounted = false; };
   }, []);
 
-  const approvedDevices = devices.filter(d => d.status !== 'pending');
-  const triggerNodes = approvedDevices.filter(d => d.device_type === 'occupancy' || d.device_type === 'energy_node');
+  const approvedDevices = devices.filter(d => d.status !== 'pending' && d.status !== 'rejected');
+  const triggerNodes = approvedDevices.filter(d =>
+    d.device_type === 'occupancy' ||
+    d.device_type === 'energy_node' ||
+    d.device_type === 'multi_sensor'
+  );
   const controllers = approvedDevices.filter(d => d.device_type === 'lighting' || d.device_type === 'air_control');
+
+  const getSensorKeyOptions = (sensorNode) => {
+    if (!sensorNode) return [];
+    if (sensorNode.device_type === 'occupancy') {
+      return [{ value: 'occupancy', label: t('automation.keyOccupancy') }];
+    }
+    if (sensorNode.device_type === 'energy_node') {
+      return [{ value: 'power_usage_watts', label: t('automation.keyPower') }];
+    }
+    if (sensorNode.device_type === 'multi_sensor') {
+      const gpioCfg = getNodeGpioConfig(sensorNode);
+      const hasDht = gpioCfg.has_dht === undefined || Number(gpioCfg.has_dht) !== 0;
+      const hasLight = gpioCfg.has_light === undefined || Number(gpioCfg.has_light) !== 0;
+
+      const options = [
+        { value: 'occupancy', label: t('automation.keyOccupancy') },
+      ];
+      if (hasDht) {
+        options.push({ value: 'temperature', label: t('automation.keyTemperature') });
+        options.push({ value: 'humidity', label: t('automation.keyHumidity') });
+      }
+      if (hasLight) {
+        options.push({ value: 'light_lux', label: t('automation.keyLightLux') });
+      }
+      return options;
+    }
+    return [];
+  };
+
+  const getSensorKeyLabel = (sensorKey) => {
+    switch (sensorKey) {
+      case 'occupancy': return t('automation.keyOccupancy');
+      case 'power_usage_watts': return t('automation.keyPower');
+      case 'temperature': return t('automation.keyTemperature');
+      case 'humidity': return t('automation.keyHumidity');
+      case 'light_lux': return t('automation.keyLightLux');
+      default: return sensorKey;
+    }
+  };
+
+  const getDeviceLabel = (nodeId) => {
+    const found = devices.find(d => d.node_id === nodeId);
+    return found?.device_name || nodeId;
+  };
+
+  const formatConditionValue = (sensorKey, value) => {
+    if (sensorKey === 'occupancy') {
+      return String(value).toUpperCase() === 'TRUE'
+        ? t('automation.valDetected')
+        : t('automation.valClear');
+    }
+    const unit = SENSOR_UNITS[sensorKey];
+    return unit ? `${value} ${unit}` : value;
+  };
 
   const isBooleanKey = formData.sensor_key === 'occupancy';
   const hasSelectedSensor = Boolean(formData.sensor_node_id);
   const selectedSensorObj = triggerNodes.find(s => s.node_id === formData.sensor_node_id);
-  const selectedSensorType = selectedSensorObj?.device_type || '';
+  const sensorKeyOptions = getSensorKeyOptions(selectedSensorObj);
   const selectedSensorRoom = selectedSensorObj?.room_id || '';
   const availableTargets = controllers.filter(c => c.room_id === selectedSensorRoom);
+  const selectedUnit = SENSOR_UNITS[formData.sensor_key] || '';
 
   const toggleRule = async (ruleId) => {
     if (!isAdmin) return;
@@ -82,14 +160,14 @@ export default function RuleManager({ devices }) {
 
   const handleSaveRule = async (e) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || !formData.sensor_key) return;
 
     const payloadData = {
-      name: formData.name,
+      name: formData.name.trim(),
       sensor_node_id: formData.sensor_node_id,
-      sensor_key: formData.sensor_key || (formData.sensor_node_id.includes('occupancy') ? 'occupancy' : 'power_usage_watts'),
+      sensor_key: formData.sensor_key,
       condition_operator: formData.condition_operator,
-      condition_value: String(formData.condition_value),
+      condition_value: String(formData.condition_value).trim(),
       target_node_id: formData.target_node_id,
       action: formData.action
     };
@@ -119,21 +197,18 @@ export default function RuleManager({ devices }) {
   const handleSensorChange = (e) => {
     const newNodeId = e.target.value;
     const newSensorObj = triggerNodes.find(s => s.node_id === newNodeId);
+    const options = getSensorKeyOptions(newSensorObj);
+    const defaultKey = options[0]?.value || '';
 
-    let defaultKey = '';
     let defaultOp = '>';
     let defaultVal = '';
 
-    if (newSensorObj) {
-      if (newSensorObj.device_type === 'occupancy') {
-        defaultKey = 'occupancy';
-        defaultOp = '==';
-        defaultVal = 'TRUE';
-      } else if (newSensorObj.device_type === 'energy_node') {
-        defaultKey = 'power_usage_watts';
-        defaultOp = '>';
-        defaultVal = '100';
-      }
+    if (defaultKey === 'occupancy') {
+      defaultOp = '==';
+      defaultVal = 'TRUE';
+    } else if (defaultKey === 'light_lux') {
+      defaultOp = '<';
+      defaultVal = '';
     }
 
     setFormData({
@@ -144,6 +219,25 @@ export default function RuleManager({ devices }) {
       condition_value: defaultVal,
       target_node_id: ''
     });
+  };
+
+  const handleSensorKeyChange = (e) => {
+    const newKey = e.target.value;
+    if (newKey === 'occupancy') {
+      setFormData({
+        ...formData,
+        sensor_key: newKey,
+        condition_operator: '==',
+        condition_value: 'TRUE',
+      });
+    } else {
+      setFormData({
+        ...formData,
+        sensor_key: newKey,
+        condition_operator: newKey === 'light_lux' ? '<' : '>',
+        condition_value: '',
+      });
+    }
   };
 
   return (
@@ -203,21 +297,27 @@ export default function RuleManager({ devices }) {
                 onChange={handleSensorChange}
               >
                 <option value="">{t('automation.selectTrigger')}</option>
-                {triggerNodes.map(s => <option key={s.node_id} value={s.node_id}>{s.device_name || s.node_id} ({s.device_type})</option>)}
+                {triggerNodes.map(s => (
+                  <option key={s.node_id} value={s.node_id}>
+                    {s.device_name || s.node_id} ({s.room_id || t('dashboard.unassigned')} · {s.device_type})
+                  </option>
+                ))}
               </select>
             </div>
 
             <div className="sm:col-span-2 lg:col-span-3">
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.key')}</label>
               <select
+                required
                 disabled={!hasSelectedSensor}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.sensor_key}
-                onChange={e => setFormData({ ...formData, sensor_key: e.target.value })}
+                onChange={handleSensorKeyChange}
               >
-                {!selectedSensorType && <option value="">{t('automation.selectDeviceFirst')}</option>}
-                {selectedSensorType === 'occupancy' && <option value="occupancy">{t('automation.keyOccupancy')}</option>}
-                {selectedSensorType === 'energy_node' && <option value="power_usage_watts">{t('automation.keyPower')}</option>}
+                {!hasSelectedSensor && <option value="">{t('automation.selectDeviceFirst')}</option>}
+                {sensorKeyOptions.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </div>
 
@@ -234,7 +334,9 @@ export default function RuleManager({ devices }) {
                 ) : (
                   <>
                     <option value=">">&gt;</option>
+                    <option value=">=">&gt;=</option>
                     <option value="<">&lt;</option>
+                    <option value="<=">&lt;=</option>
                     <option value="==">==</option>
                   </>
                 )}
@@ -242,7 +344,9 @@ export default function RuleManager({ devices }) {
             </div>
 
             <div className="lg:col-span-3">
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.value')}</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                {t('automation.value')}{selectedUnit ? ` (${selectedUnit})` : ''}
+              </label>
               {isBooleanKey ? (
                 <select
                   disabled={!hasSelectedSensor}
@@ -274,20 +378,26 @@ export default function RuleManager({ devices }) {
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.thenTarget')}</label>
               <select
                 required
-                disabled={!hasSelectedSensor}
+                disabled={!hasSelectedSensor || availableTargets.length === 0}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.target_node_id}
                 onChange={e => setFormData({ ...formData, target_node_id: e.target.value })}
               >
-                <option value="">{t('automation.selectTarget')}</option>
-                {availableTargets.map(c => <option key={c.node_id} value={c.node_id}>{c.device_name || c.node_id}</option>)}
+                <option value="">
+                  {hasSelectedSensor && availableTargets.length === 0
+                    ? t('automation.noTargetInRoom')
+                    : t('automation.selectTarget')}
+                </option>
+                {availableTargets.map(c => (
+                  <option key={c.node_id} value={c.node_id}>{c.device_name || c.node_id}</option>
+                ))}
               </select>
             </div>
 
             <div className="sm:col-span-3 lg:col-span-4">
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.action')}</label>
               <select
-                disabled={!hasSelectedSensor}
+                disabled={!hasSelectedSensor || availableTargets.length === 0}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.action}
                 onChange={e => setFormData({ ...formData, action: e.target.value })}
@@ -300,7 +410,7 @@ export default function RuleManager({ devices }) {
             <div className="sm:col-span-3 lg:col-span-2">
               <button
                 type="submit"
-                disabled={!hasSelectedSensor}
+                disabled={!hasSelectedSensor || availableTargets.length === 0}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {t('automation.saveRule')}
@@ -347,8 +457,11 @@ export default function RuleManager({ devices }) {
               <div className="text-xs text-slate-600 bg-slate-50 rounded-md p-2.5 space-y-1.5 border border-slate-100">
                 <div className="wrap-break-words">
                   <span className="font-bold text-slate-500 mr-1">IF</span>
-                  <span className="font-semibold text-blue-600 font-mono">{rule.sensor_node_id}</span>&apos;s {rule.sensor_key}{' '}
-                  <span className="font-bold text-slate-800">{rule.condition_operator} {rule.condition_value}</span>
+                  <span className="font-semibold text-blue-600" title={rule.sensor_node_id}>{getDeviceLabel(rule.sensor_node_id)}</span>{' '}
+                  · {getSensorKeyLabel(rule.sensor_key)}{' '}
+                  <span className="font-bold text-slate-800">
+                    {rule.condition_operator} {formatConditionValue(rule.sensor_key, rule.condition_value)}
+                  </span>
                 </div>
                 <div className="flex items-center flex-wrap gap-1.5">
                   <span className="font-bold text-slate-500">THEN</span>
@@ -356,7 +469,7 @@ export default function RuleManager({ devices }) {
                     <Power size={13} />
                     {rule.action}
                   </span>
-                  <span className="font-semibold font-mono text-slate-800 break-all">{rule.target_node_id}</span>
+                  <span className="font-semibold text-slate-800 break-all" title={rule.target_node_id}>{getDeviceLabel(rule.target_node_id)}</span>
                 </div>
               </div>
             </div>
@@ -395,7 +508,11 @@ export default function RuleManager({ devices }) {
                   </td>
                   <td className="p-4 font-medium text-slate-800">{rule.name}</td>
                   <td className="p-4 text-sm text-slate-600">
-                    IF <span className="font-semibold text-blue-600">{rule.sensor_node_id}</span>&apos;s {rule.sensor_key} <span className="font-bold">{rule.condition_operator} {rule.condition_value}</span>
+                    IF <span className="font-semibold text-blue-600" title={rule.sensor_node_id}>{getDeviceLabel(rule.sensor_node_id)}</span>{' '}
+                    · {getSensorKeyLabel(rule.sensor_key)}{' '}
+                    <span className="font-bold text-slate-800">
+                      {rule.condition_operator} {formatConditionValue(rule.sensor_key, rule.condition_value)}
+                    </span>
                   </td>
                   <td className="p-4 text-sm text-slate-600 whitespace-nowrap">
                     <div className="flex items-center gap-1.5">
@@ -403,7 +520,7 @@ export default function RuleManager({ devices }) {
                         <Power size={14} />
                         {rule.action}
                       </span>
-                      <span className="font-semibold">{rule.target_node_id}</span>
+                      <span className="font-semibold" title={rule.target_node_id}>{getDeviceLabel(rule.target_node_id)}</span>
                     </div>
                   </td>
                   {isAdmin && (
