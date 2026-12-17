@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { X, AlertTriangle, Cpu, CheckSquare, SlidersHorizontal, ChevronDown, Radio, RotateCcw } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { X, AlertTriangle, Cpu, CheckSquare, SlidersHorizontal, ChevronDown, Radio, RotateCcw, Info } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 // --- กำหนดกลุ่มพินให้เหมาะสมกับ ESP32 38-Pin ---
@@ -50,6 +51,118 @@ const normalizeGateArray = (arr, fallback) => {
     return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : fallback[i];
   });
 };
+
+function FieldInfoTooltip({ text, label }) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 260, placement: 'top' });
+  const btnRef = useRef(null);
+  const touchStartAtRef = useRef(0);
+  const ignoreNextClickRef = useRef(false);
+
+  const openAtButton = () => {
+    const el = btnRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const width = Math.min(272, window.innerWidth - 24);
+    const placement = rect.top >= 120 ? 'top' : 'bottom';
+    const top = placement === 'top' ? rect.top - 8 : rect.bottom + 8;
+    const idealLeft = rect.left + rect.width / 2 - width / 2;
+    const left = Math.max(12, Math.min(idealLeft, window.innerWidth - width - 12));
+    setCoords({ top, left, width, placement });
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e) => {
+      if (btnRef.current && btnRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    const handleClose = () => setOpen(false);
+    document.addEventListener('pointerdown', handleOutside);
+    window.addEventListener('scroll', handleClose, true);
+    window.addEventListener('resize', handleClose);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      window.removeEventListener('scroll', handleClose, true);
+      window.removeEventListener('resize', handleClose);
+    };
+  }, [open]);
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType === 'mouse') {
+      ignoreNextClickRef.current = false;
+      return;
+    }
+    touchStartAtRef.current = Date.now();
+    ignoreNextClickRef.current = true;
+    if (open) {
+      setOpen(false);
+    } else {
+      openAtButton();
+    }
+  };
+
+  const handlePointerUp = (e) => {
+    if (e.pointerType === 'mouse') return;
+    // บนมือถือ: กดค้าง (>= 350ms) แสดงขณะกดและปิดเมื่อปล่อยนิ้ว; แตะสั้นเปิดค้างไว้ให้อ่านสะดวก
+    if (Date.now() - touchStartAtRef.current >= 350) {
+      setOpen(false);
+    }
+  };
+
+  const handleClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (ignoreNextClickRef.current) {
+      ignoreNextClickRef.current = false;
+      return;
+    }
+    if (open) {
+      setOpen(false);
+    } else {
+      openAtButton();
+    }
+  };
+
+  return (
+    <span className="inline-flex items-center shrink-0">
+      <button
+        ref={btnRef}
+        type="button"
+        aria-label={label}
+        onMouseEnter={openAtButton}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={openAtButton}
+        onBlur={() => setOpen(false)}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={() => setOpen(false)}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={handleClick}
+        className="p-0.5 rounded-full text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-200 transition-colors select-none touch-manipulation"
+      >
+        <Info size={13} />
+      </button>
+      {open && typeof document !== 'undefined' && createPortal(
+        <div
+          role="tooltip"
+          style={{
+            position: 'fixed',
+            top: coords.top,
+            left: coords.left,
+            width: coords.width,
+            transform: coords.placement === 'top' ? 'translateY(-100%)' : 'none',
+          }}
+          className="z-[70] pointer-events-none rounded-lg bg-slate-900/95 text-slate-100 text-[11px] leading-relaxed px-3 py-2 shadow-xl border border-slate-700/80 whitespace-normal font-normal text-left"
+        >
+          {text}
+        </div>,
+        document.body
+      )}
+    </span>
+  );
+}
 
 export default function DeviceSetupModal({ isOpen, onClose, onSave, device, roomsList = [] }) {
   const { t } = useLanguage();
@@ -200,7 +313,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-sm">
-      <div className={`bg-white rounded-xl shadow-xl w-full flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200 transition-all ${isAdvancedOpen ? 'max-w-lg' : 'max-w-md'}`}>
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200">
 
         <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white gap-2">
           <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
@@ -410,9 +523,15 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                         {activeSensors.light && (
                           <>
                             <div>
-                              <label className="block text-xs font-medium text-slate-600 mb-1">
-                                {t('modals.deviceSetup.luxDeltaLabel')}
-                              </label>
+                              <div className="flex items-center gap-1 mb-1">
+                                <label className="text-xs font-medium text-slate-600 leading-tight">
+                                  {t('modals.deviceSetup.luxDeltaLabel')}
+                                </label>
+                                <FieldInfoTooltip
+                                  label={t('modals.deviceSetup.luxDeltaLabel')}
+                                  text={t('modals.deviceSetup.luxDeltaInfo')}
+                                />
+                              </div>
                               <input
                                 type="number"
                                 min="1"
@@ -423,9 +542,15 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-600 mb-1">
-                                {t('modals.deviceSetup.luxCooldownLabel')}
-                              </label>
+                              <div className="flex items-center gap-1 mb-1">
+                                <label className="text-xs font-medium text-slate-600 leading-tight">
+                                  {t('modals.deviceSetup.luxCooldownLabel')}
+                                </label>
+                                <FieldInfoTooltip
+                                  label={t('modals.deviceSetup.luxCooldownLabel')}
+                                  text={t('modals.deviceSetup.luxCooldownInfo')}
+                                />
+                              </div>
                               <input
                                 type="number"
                                 min="1"
@@ -441,9 +566,15 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                         {activeSensors.dht && (
                           <>
                             <div>
-                              <label className="block text-xs font-medium text-slate-600 mb-1">
-                                {t('modals.deviceSetup.tempOffsetLabel')}
-                              </label>
+                              <div className="flex items-center gap-1 mb-1">
+                                <label className="text-xs font-medium text-slate-600 leading-tight">
+                                  {t('modals.deviceSetup.tempOffsetLabel')}
+                                </label>
+                                <FieldInfoTooltip
+                                  label={t('modals.deviceSetup.tempOffsetLabel')}
+                                  text={t('modals.deviceSetup.tempOffsetInfo')}
+                                />
+                              </div>
                               <input
                                 type="number"
                                 step="0.1"
@@ -455,9 +586,15 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-600 mb-1">
-                                {t('modals.deviceSetup.humOffsetLabel')}
-                              </label>
+                              <div className="flex items-center gap-1 mb-1">
+                                <label className="text-xs font-medium text-slate-600 leading-tight">
+                                  {t('modals.deviceSetup.humOffsetLabel')}
+                                </label>
+                                <FieldInfoTooltip
+                                  label={t('modals.deviceSetup.humOffsetLabel')}
+                                  text={t('modals.deviceSetup.humOffsetInfo')}
+                                />
+                              </div>
                               <input
                                 type="number"
                                 step="0.1"
@@ -472,9 +609,15 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                         )}
 
                         <div className="col-span-2">
-                          <label className="block text-xs font-medium text-slate-600 mb-1">
-                            {t('modals.deviceSetup.vacancyHoldLabel')}
-                          </label>
+                          <div className="flex items-center gap-1 mb-1">
+                            <label className="text-xs font-medium text-slate-600 leading-tight">
+                              {t('modals.deviceSetup.vacancyHoldLabel')}
+                            </label>
+                            <FieldInfoTooltip
+                              label={t('modals.deviceSetup.vacancyHoldLabel')}
+                              text={t('modals.deviceSetup.vacancyHoldInfo')}
+                            />
+                          </div>
                           <input
                             type="number"
                             min="0"
@@ -527,17 +670,23 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                         </div>
                       </label>
 
-                      <div className={`space-y-3 transition-opacity ${applyRadarTuning ? 'opacity-100' : 'opacity-55'}`}>
+                      <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              {t('modals.deviceSetup.maxMoveGate')}
-                            </label>
+                            <div className="flex items-center gap-1 mb-1">
+                              <label className={`text-[11px] font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                                {t('modals.deviceSetup.maxMoveGate')}
+                              </label>
+                              <FieldInfoTooltip
+                                label={t('modals.deviceSetup.maxMoveGate')}
+                                text={t('modals.deviceSetup.maxMoveGateInfo')}
+                              />
+                            </div>
                             <select
                               disabled={!applyRadarTuning}
                               value={radarTuning.max_move_gate}
                               onChange={e => setRadarTuning({ ...radarTuning, max_move_gate: parseInt(e.target.value, 10) })}
-                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100"
+                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100 disabled:text-slate-400"
                             >
                               {GATE_OPTIONS.map(g => (
                                 <option key={`mv-${g}`} value={g}>RG {g} ({(g * 0.75).toFixed(2)} m)</option>
@@ -545,14 +694,20 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                             </select>
                           </div>
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              {t('modals.deviceSetup.maxStillGate')}
-                            </label>
+                            <div className="flex items-center gap-1 mb-1">
+                              <label className={`text-[11px] font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                                {t('modals.deviceSetup.maxStillGate')}
+                              </label>
+                              <FieldInfoTooltip
+                                label={t('modals.deviceSetup.maxStillGate')}
+                                text={t('modals.deviceSetup.maxStillGateInfo')}
+                              />
+                            </div>
                             <select
                               disabled={!applyRadarTuning}
                               value={radarTuning.max_still_gate}
                               onChange={e => setRadarTuning({ ...radarTuning, max_still_gate: parseInt(e.target.value, 10) })}
-                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100"
+                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100 disabled:text-slate-400"
                             >
                               {GATE_OPTIONS.map(g => (
                                 <option key={`st-${g}`} value={g}>RG {g} ({(g * 0.75).toFixed(2)} m)</option>
@@ -560,9 +715,15 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                             </select>
                           </div>
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              {t('modals.deviceSetup.absenceDelaySec')}
-                            </label>
+                            <div className="flex items-center gap-1 mb-1">
+                              <label className={`text-[11px] font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                                {t('modals.deviceSetup.absenceDelaySec')}
+                              </label>
+                              <FieldInfoTooltip
+                                label={t('modals.deviceSetup.absenceDelaySec')}
+                                text={t('modals.deviceSetup.absenceDelayInfo')}
+                              />
+                            </div>
                             <input
                               type="number"
                               min="0"
@@ -570,16 +731,22 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                               disabled={!applyRadarTuning}
                               value={radarTuning.absence_delay_sec}
                               onChange={e => setRadarTuning({ ...radarTuning, absence_delay_sec: e.target.value })}
-                              className="w-full border border-slate-300 rounded-md text-xs p-2 font-mono disabled:bg-slate-100"
+                              className="w-full border border-slate-300 rounded-md text-xs p-2 font-mono disabled:bg-slate-100 disabled:text-slate-400"
                             />
                           </div>
                         </div>
 
                         <div>
-                          <p className="text-[11px] font-medium text-slate-600 mb-1.5">
-                            {t('modals.deviceSetup.gateTableHeader')}
-                          </p>
-                          <div className="border border-slate-200 rounded-md overflow-hidden">
+                          <div className="flex items-center gap-1 mb-1.5">
+                            <p className={`text-[11px] font-medium ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                              {t('modals.deviceSetup.gateTableHeader')}
+                            </p>
+                            <FieldInfoTooltip
+                              label={t('modals.deviceSetup.gateTableHeader')}
+                              text={t('modals.deviceSetup.gateTableInfo')}
+                            />
+                          </div>
+                          <div className={`border border-slate-200 rounded-md overflow-hidden transition-opacity ${applyRadarTuning ? 'opacity-100' : 'opacity-60'}`}>
                             <table className="w-full table-fixed text-xs">
                               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                                 <tr>
