@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.4.3-S3"
+#define GW_FIRMWARE_VERSION "1.4.4-S3"
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -1661,8 +1661,12 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     if (findNodeMAC(device_id, targetMac)) {
       ensureEspNowPeer(targetMac);
 
-      StaticJsonDocument<512> doc;
-      deserializeJson(doc, payloadStr);
+      StaticJsonDocument<1536> doc;
+      DeserializationError parseErr = deserializeJson(doc, payloadStr);
+      if (parseErr) {
+        systemLog("ERROR", "[Gateway] Config/Command JSON parse failed for " + device_id + ": " + String(parseErr.c_str()));
+        return;
+      }
       JsonObject payloadObj = doc["payload"];
 
       if (endpoint == "config") {
@@ -1693,16 +1697,45 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
         }
         esp_now_send(targetMac, (uint8_t *)&cmd, sizeof(cmd));
         systemLog("INFO", "[Gateway -> ESP-NOW] Tx: Forwarded CONFIG to Node: " + device_id);
-      }
-      else if (endpoint == "command") {
-        CommandPacket cmd = {};
-        cmd.msg_type = MSG_TYPE_COMMAND;
-        String action = payloadObj["action"].as<String>();
-        if (action == "ON") cmd.command_code = CMD_ON;
-        else if (action == "OFF") cmd.command_code = CMD_OFF;
-        else if (action == "RESET") cmd.command_code = CMD_FACTORY_RESET;
-        esp_now_send(targetMac, (uint8_t *)&cmd, sizeof(cmd));
-        systemLog("INFO", "[Gateway -> ESP-NOW] Tx: Forwarded COMMAND (" + action + ") to Node: " + device_id);
+
+        // ส่งต่อ Sensor Tuning (Calibration & Thresholds) หากแนบมา
+        if (payloadObj.containsKey("sensor_tuning") && payloadObj["sensor_tuning"].is<JsonObject>()) {
+          JsonObject st = payloadObj["sensor_tuning"].as<JsonObject>();
+          SensorTuningPacket tunePkt = {};
+          tunePkt.msg_type            = MSG_TYPE_SENSOR_TUNING;
+          tunePkt.lux_delta_threshold = (uint16_t)(st["lux_delta_threshold"] | 20);
+          tunePkt.lux_cooldown_sec    = (uint16_t)(st["lux_cooldown_sec"] | 5);
+          float tempOff               = st["temp_offset"] | 0.0f;
+          float humOff                = st["hum_offset"] | 0.0f;
+          tunePkt.temp_offset_x10     = (int16_t)roundf(tempOff * 10.0f);
+          tunePkt.hum_offset_x10      = (int16_t)roundf(humOff * 10.0f);
+          tunePkt.vacancy_hold_sec    = (uint16_t)(st["vacancy_hold_sec"] | 0);
+          delay(35);
+          esp_now_send(targetMac, (uint8_t *)&tunePkt, sizeof(tunePkt));
+          systemLog("INFO", "[Gateway -> ESP-NOW] Tx: Forwarded SENSOR_TUNING to Node: " + device_id);
+        }
+
+        // ส่งต่อ HLK-LD2410B Radar Tuning เฉพาะตอน Admin สั่งเขียนลงชิป
+        if (payloadObj.containsKey("radar_tuning") && payloadObj["radar_tuning"].is<JsonObject>()) {
+          JsonObject rt = payloadObj["radar_tuning"].as<JsonObject>();
+          RadarConfigPacket radarPkt = {};
+          radarPkt.msg_type          = MSG_TYPE_RADAR_CONFIG;
+          radarPkt.max_move_gate     = (uint8_t)constrain((int)(rt["max_move_gate"] | 5), 2, 8);
+          radarPkt.max_still_gate    = (uint8_t)constrain((int)(rt["max_still_gate"] | 5), 2, 8);
+          radarPkt.absence_delay_sec = (uint16_t)constrain((int)(rt["absence_delay_sec"] | 30), 0, 600);
+
+          JsonArray moveArr  = rt["move_threshold"].as<JsonArray>();
+          JsonArray stillArr = rt["still_threshold"].as<JsonArray>();
+          for (int g = 0; g < 9; g++) {
+            int mv = (moveArr && g < (int)moveArr.size()) ? (int)moveArr[g] : (g < 2 ? 100 : 40);
+            int sv = (stillArr && g < (int)stillArr.size()) ? (int)stillArr[g] : (g < 2 ? 100 : 40);
+            radarPkt.move_threshold[g]  = (uint8_t)constrain(mv, 0, 100);
+            radarPkt.still_threshold[g] = (uint8_t)constrain(sv, 0, 100);
+          }
+          delay(35);
+          esp_now_send(targetMac, (uint8_t *)&radarPkt, sizeof(radarPkt));
+          systemLog("INFO", "[Gateway -> ESP-NOW] Tx: Forwarded RADAR_CONFIG to Node: " + device_id);
+        }
       }
     } else {
       systemLog("WARN", "[Gateway] Error: Cannot forward to " + device_id + " (MAC Address not found)");
@@ -2070,7 +2103,7 @@ void setup() {
   }
   esp_now_register_recv_cb(OnDataRecv);
 
-  mqtt.setBufferSize(1024);
+  mqtt.setBufferSize(2048);
   mqtt.setSocketTimeout(10);
   mqtt.setKeepAlive(60);
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);

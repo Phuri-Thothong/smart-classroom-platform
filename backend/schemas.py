@@ -92,6 +92,37 @@ class GatewayDetailResponse(BaseModel):
     nodes: List[GatewayNodeBrief] = Field(default_factory=list)
 
 
+class SensorTuningConfig(BaseModel):
+    lux_delta_threshold: int = Field(default=20, ge=1, le=2000)
+    lux_cooldown_sec: int = Field(default=5, ge=1, le=300)
+    temp_offset: float = Field(default=0.0, ge=-10.0, le=10.0)
+    hum_offset: float = Field(default=0.0, ge=-20.0, le=20.0)
+    vacancy_hold_sec: int = Field(default=0, ge=0, le=600)
+
+
+class RadarTuningConfig(BaseModel):
+    max_move_gate: int = Field(default=5, ge=2, le=8)
+    max_still_gate: int = Field(default=5, ge=2, le=8)
+    absence_delay_sec: int = Field(default=30, ge=0, le=600)
+    move_threshold: List[int] = Field(
+        default_factory=lambda: [100, 100, 40, 40, 40, 40, 30, 30, 30],
+        min_length=9,
+        max_length=9,
+    )
+    still_threshold: List[int] = Field(
+        default_factory=lambda: [100, 100, 40, 40, 40, 40, 30, 30, 30],
+        min_length=9,
+        max_length=9,
+    )
+
+    @field_validator("move_threshold", "still_threshold")
+    @classmethod
+    def validate_gate_thresholds(cls, v: List[int]) -> List[int]:
+        if len(v) != 9:
+            raise ValueError("Threshold list must contain exactly 9 gates (RG 0-8)")
+        return [max(0, min(100, int(x))) for x in v]
+
+
 class DeviceConfig(BaseModel):
     device_name: Optional[str] = None
     room_id: Optional[str] = None
@@ -99,6 +130,9 @@ class DeviceConfig(BaseModel):
     telemetry_interval: int = 10
     enabled: bool = True
     gpio_config: Optional[Dict[str, int]] = {}
+    sensor_tuning: Optional[SensorTuningConfig] = None
+    radar_tuning: Optional[RadarTuningConfig] = None
+    apply_radar_tuning: bool = False
 
 
 class RuleCondition(BaseModel):

@@ -199,10 +199,15 @@ def approve_device_api(
     caps["telemetry_interval"] = config.telemetry_interval
     if config.gpio_config:
         caps["gpio_config"] = config.gpio_config
+    if config.sensor_tuning is not None:
+        caps["sensor_tuning"] = config.sensor_tuning.model_dump()
+    if config.radar_tuning is not None:
+        caps["radar_tuning"] = config.radar_tuning.model_dump()
     node.capabilities = caps
     flag_modified(node, "capabilities")
     db.commit()
     db.refresh(node)
+
     config_data = {
         "device_id": device_id,
         "config_version": 1,
@@ -211,6 +216,12 @@ def approve_device_api(
         "enabled": config.enabled,
         "gpio_config": config.gpio_config,
     }
+    if caps.get("sensor_tuning"):
+        config_data["sensor_tuning"] = caps["sensor_tuning"]
+    # ส่งคำสั่งเขียนลงชิป HLK-LD2410B เฉพาะเมื่อ Admin ติ๊กยืนยัน เพื่อถนอม Flash ของเรดาร์
+    if config.apply_radar_tuning and config.radar_tuning is not None:
+        config_data["radar_tuning"] = config.radar_tuning.model_dump()
+
     if mqtt_shared.mqtt_client:
         topic = mqtt_shared.MQTT_CONFIG_TOPIC.format(device_id)
         mqtt_shared.mqtt_client.publish(topic, json.dumps({"type": "config", "payload": config_data}))

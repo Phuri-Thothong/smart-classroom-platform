@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, AlertTriangle, Cpu, CheckSquare } from 'lucide-react';
+import { X, AlertTriangle, Cpu, CheckSquare, SlidersHorizontal, ChevronDown, Radio, RotateCcw } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 // --- กำหนดกลุ่มพินให้เหมาะสมกับ ESP32 38-Pin ---
@@ -8,6 +8,24 @@ const INPUT_ONLY_PINS = [34, 35, 36, 39];
 const STRAPPING_PINS = [0, 5, 12, 15];
 
 const GPIO_FLAG_KEYS = ['active_sensors', 'has_dht', 'has_light'];
+
+const DEFAULT_SENSOR_TUNING = {
+  lux_delta_threshold: 20,
+  lux_cooldown_sec: 5,
+  temp_offset: 0,
+  hum_offset: 0,
+  vacancy_hold_sec: 0,
+};
+
+const DEFAULT_RADAR_TUNING = {
+  max_move_gate: 5,
+  max_still_gate: 5,
+  absence_delay_sec: 30,
+  move_threshold: [100, 100, 40, 40, 40, 40, 30, 30, 30],
+  still_threshold: [100, 100, 40, 40, 40, 40, 30, 30, 30],
+};
+
+const GATE_OPTIONS = [2, 3, 4, 5, 6, 7, 8];
 
 const getDefaultTelemetryInterval = (type) => {
   if (type === 'lighting' || type === 'air_control') return 120;
@@ -25,8 +43,19 @@ const parseCapabilities = (rawCaps) => {
   }
 };
 
+const normalizeGateArray = (arr, fallback) => {
+  if (!Array.isArray(arr) || arr.length !== 9) return [...fallback];
+  return arr.map((v, i) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : fallback[i];
+  });
+};
+
 export default function DeviceSetupModal({ isOpen, onClose, onSave, device, roomsList = [] }) {
   const { t } = useLanguage();
+
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const [applyRadarTuning, setApplyRadarTuning] = useState(false);
 
   const [activeSensors, setActiveSensors] = useState(() => {
     const caps = parseCapabilities(device?.capabilities);
@@ -34,6 +63,30 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
     return {
       dht: gpio.has_dht !== undefined ? gpio.has_dht === 1 : true,
       light: gpio.has_light !== undefined ? gpio.has_light === 1 : true
+    };
+  });
+
+  const [sensorTuning, setSensorTuning] = useState(() => {
+    const caps = parseCapabilities(device?.capabilities);
+    const saved = caps.sensor_tuning || {};
+    return {
+      lux_delta_threshold: saved.lux_delta_threshold ?? DEFAULT_SENSOR_TUNING.lux_delta_threshold,
+      lux_cooldown_sec: saved.lux_cooldown_sec ?? DEFAULT_SENSOR_TUNING.lux_cooldown_sec,
+      temp_offset: saved.temp_offset ?? DEFAULT_SENSOR_TUNING.temp_offset,
+      hum_offset: saved.hum_offset ?? DEFAULT_SENSOR_TUNING.hum_offset,
+      vacancy_hold_sec: saved.vacancy_hold_sec ?? DEFAULT_SENSOR_TUNING.vacancy_hold_sec,
+    };
+  });
+
+  const [radarTuning, setRadarTuning] = useState(() => {
+    const caps = parseCapabilities(device?.capabilities);
+    const saved = caps.radar_tuning || {};
+    return {
+      max_move_gate: saved.max_move_gate ?? DEFAULT_RADAR_TUNING.max_move_gate,
+      max_still_gate: saved.max_still_gate ?? DEFAULT_RADAR_TUNING.max_still_gate,
+      absence_delay_sec: saved.absence_delay_sec ?? DEFAULT_RADAR_TUNING.absence_delay_sec,
+      move_threshold: normalizeGateArray(saved.move_threshold, DEFAULT_RADAR_TUNING.move_threshold),
+      still_threshold: normalizeGateArray(saved.still_threshold, DEFAULT_RADAR_TUNING.still_threshold),
     };
   });
 
@@ -55,7 +108,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
       } else if (type === 'energy_node') {
         defaultGpio = { rx_pin: 16, tx_pin: 17 };
       } else if (type === 'multi_sensor') {
-        defaultGpio = { sensor_pin: 34, dht_pin: 4, sda_pin: 21, scl_pin: 22 };
+        defaultGpio = { sensor_pin: 34, dht_pin: 13, sda_pin: 21, scl_pin: 22 };
       }
     }
 
@@ -74,23 +127,44 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
   const isPending = device.status === 'pending';
   const isControlNode = device.device_type === 'lighting' || device.device_type === 'air_control';
+  const isMultiSensor = device.device_type === 'multi_sensor';
   const isVirtualNode = device.firmware_version?.includes('GW') || device.node_id?.includes('-L') || device.node_id?.includes('-A');
 
   const handleSave = (e) => {
     e.preventDefault();
     let final_gpio_config = { ...formData.gpio_config };
-    if (device.device_type === 'multi_sensor') {
+    if (isMultiSensor) {
       final_gpio_config.has_dht = activeSensors.dht ? 1 : 0;
       final_gpio_config.has_light = activeSensors.light ? 1 : 0;
     }
+
     const configData = {
       device_id: device.node_id,
       room_id: formData.room_id,
       device_name: formData.device_name,
       sampling_interval: parseInt(formData.sampling_interval, 10),
       telemetry_interval: parseInt(formData.telemetry_interval, 10),
-      gpio_config: final_gpio_config
+      gpio_config: final_gpio_config,
     };
+
+    if (isMultiSensor) {
+      configData.sensor_tuning = {
+        lux_delta_threshold: Math.max(1, Math.min(2000, parseInt(sensorTuning.lux_delta_threshold, 10) || 20)),
+        lux_cooldown_sec: Math.max(1, Math.min(300, parseInt(sensorTuning.lux_cooldown_sec, 10) || 5)),
+        temp_offset: Math.max(-10, Math.min(10, parseFloat(sensorTuning.temp_offset) || 0)),
+        hum_offset: Math.max(-20, Math.min(20, parseFloat(sensorTuning.hum_offset) || 0)),
+        vacancy_hold_sec: Math.max(0, Math.min(600, parseInt(sensorTuning.vacancy_hold_sec, 10) || 0)),
+      };
+      configData.radar_tuning = {
+        max_move_gate: Math.max(2, Math.min(8, parseInt(radarTuning.max_move_gate, 10) || 5)),
+        max_still_gate: Math.max(2, Math.min(8, parseInt(radarTuning.max_still_gate, 10) || 5)),
+        absence_delay_sec: Math.max(0, Math.min(600, parseInt(radarTuning.absence_delay_sec, 10) || 30)),
+        move_threshold: normalizeGateArray(radarTuning.move_threshold, DEFAULT_RADAR_TUNING.move_threshold),
+        still_threshold: normalizeGateArray(radarTuning.still_threshold, DEFAULT_RADAR_TUNING.still_threshold),
+      };
+      configData.apply_radar_tuning = applyRadarTuning;
+    }
+
     onSave(configData, isPending);
   };
 
@@ -99,6 +173,22 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
       ...prev,
       gpio_config: { ...prev.gpio_config, [key]: parseInt(value, 10) }
     }));
+  };
+
+  const handleGateThresholdChange = (field, gateIdx, rawVal) => {
+    const val = rawVal === '' ? '' : Math.max(0, Math.min(100, parseInt(rawVal, 10) || 0));
+    setRadarTuning(prev => ({
+      ...prev,
+      [field]: prev[field].map((item, idx) => (idx === gateIdx ? val : item)),
+    }));
+  };
+
+  const handleResetRadarDefaults = () => {
+    setRadarTuning({
+      ...DEFAULT_RADAR_TUNING,
+      move_threshold: [...DEFAULT_RADAR_TUNING.move_threshold],
+      still_threshold: [...DEFAULT_RADAR_TUNING.still_threshold],
+    });
   };
 
   const hasWarning = Object.entries(formData.gpio_config).some(([key, pin]) => {
@@ -110,7 +200,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200">
+      <div className={`bg-white rounded-xl shadow-xl w-full flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200 transition-all ${isAdvancedOpen ? 'max-w-lg' : 'max-w-md'}`}>
 
         <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white gap-2">
           <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
@@ -211,7 +301,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
             <div className="border-t border-slate-100" />
 
-            {device.device_type === 'multi_sensor' && (
+            {isMultiSensor && (
               <div className="bg-blue-50/50 p-3.5 sm:p-4 rounded-lg border border-blue-100 space-y-2.5 sm:space-y-3">
                 <div className="flex items-center gap-2 text-blue-800">
                   <CheckSquare size={18} className="shrink-0" />
@@ -287,6 +377,257 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                 </div>
               )}
             </div>
+
+            {/* ADVANCED SETTINGS ACCORDION (Multi-Sensor Only) */}
+            {isMultiSensor && (
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50/40">
+                <button
+                  type="button"
+                  onClick={() => setIsAdvancedOpen(prev => !prev)}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="p-1.5 rounded-md bg-indigo-50 text-indigo-600 shrink-0">
+                      <SlidersHorizontal size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800 truncate">{t('modals.deviceSetup.advancedSettings')}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{t('modals.deviceSetup.advancedSubtitle')}</p>
+                    </div>
+                  </div>
+                  <ChevronDown size={18} className={`text-slate-400 shrink-0 transition-transform duration-200 ${isAdvancedOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isAdvancedOpen && (
+                  <div className="px-3.5 pb-4 pt-2 border-t border-slate-200/80 space-y-4 bg-white">
+                    {/* A. Sensor Calibration & Thresholds */}
+                    <div className="space-y-3">
+                      <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                        {t('modals.deviceSetup.calibrationTitle')}
+                      </h5>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        {activeSensors.light && (
+                          <>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                {t('modals.deviceSetup.luxDeltaLabel')}
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="2000"
+                                value={sensorTuning.lux_delta_threshold}
+                                onChange={e => setSensorTuning({ ...sensorTuning, lux_delta_threshold: e.target.value })}
+                                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:border-blue-500 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                {t('modals.deviceSetup.luxCooldownLabel')}
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="300"
+                                value={sensorTuning.lux_cooldown_sec}
+                                onChange={e => setSensorTuning({ ...sensorTuning, lux_cooldown_sec: e.target.value })}
+                                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:border-blue-500 font-mono"
+                              />
+                            </div>
+                          </>
+                        )}
+
+                        {activeSensors.dht && (
+                          <>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                {t('modals.deviceSetup.tempOffsetLabel')}
+                              </label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="-10"
+                                max="10"
+                                value={sensorTuning.temp_offset}
+                                onChange={e => setSensorTuning({ ...sensorTuning, temp_offset: e.target.value })}
+                                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:border-blue-500 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                {t('modals.deviceSetup.humOffsetLabel')}
+                              </label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="-20"
+                                max="20"
+                                value={sensorTuning.hum_offset}
+                                onChange={e => setSensorTuning({ ...sensorTuning, hum_offset: e.target.value })}
+                                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:border-blue-500 font-mono"
+                              />
+                            </div>
+                          </>
+                        )}
+
+                        <div className="col-span-2">
+                          <label className="block text-xs font-medium text-slate-600 mb-1">
+                            {t('modals.deviceSetup.vacancyHoldLabel')}
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            max="600"
+                            value={sensorTuning.vacancy_hold_sec}
+                            onChange={e => setSensorTuning({ ...sensorTuning, vacancy_hold_sec: e.target.value })}
+                            className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:border-blue-500 font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        {t('modals.deviceSetup.calibrationHint')}
+                      </p>
+                    </div>
+
+                    <div className="border-t border-slate-100" />
+
+                    {/* B. HLK-LD2410B UART Radar Tuning */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-slate-700">
+                          <Radio size={15} className="text-indigo-600 shrink-0" />
+                          <h5 className="text-xs font-bold uppercase tracking-wider">
+                            {t('modals.deviceSetup.radarTuningTitle')}
+                          </h5>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleResetRadarDefaults}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-indigo-600 px-2 py-0.5 rounded hover:bg-indigo-50 transition-colors"
+                        >
+                          <RotateCcw size={12} />
+                          {t('modals.deviceSetup.resetDefaults')}
+                        </button>
+                      </div>
+
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-indigo-200 bg-indigo-50/50 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={applyRadarTuning}
+                          onChange={e => setApplyRadarTuning(e.target.checked)}
+                          className="mt-0.5 rounded text-indigo-600 cursor-pointer shrink-0"
+                        />
+                        <div className="text-xs">
+                          <p className="font-semibold text-indigo-900">{t('modals.deviceSetup.radarWriteToggle')}</p>
+                          <p className="text-[11px] text-indigo-700/80 mt-0.5 leading-relaxed">
+                            {t('modals.deviceSetup.radarWiringHint')}
+                          </p>
+                        </div>
+                      </label>
+
+                      <div className={`space-y-3 transition-opacity ${applyRadarTuning ? 'opacity-100' : 'opacity-55'}`}>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              {t('modals.deviceSetup.maxMoveGate')}
+                            </label>
+                            <select
+                              disabled={!applyRadarTuning}
+                              value={radarTuning.max_move_gate}
+                              onChange={e => setRadarTuning({ ...radarTuning, max_move_gate: parseInt(e.target.value, 10) })}
+                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100"
+                            >
+                              {GATE_OPTIONS.map(g => (
+                                <option key={`mv-${g}`} value={g}>RG {g} ({(g * 0.75).toFixed(2)} m)</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              {t('modals.deviceSetup.maxStillGate')}
+                            </label>
+                            <select
+                              disabled={!applyRadarTuning}
+                              value={radarTuning.max_still_gate}
+                              onChange={e => setRadarTuning({ ...radarTuning, max_still_gate: parseInt(e.target.value, 10) })}
+                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100"
+                            >
+                              {GATE_OPTIONS.map(g => (
+                                <option key={`st-${g}`} value={g}>RG {g} ({(g * 0.75).toFixed(2)} m)</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              {t('modals.deviceSetup.absenceDelaySec')}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="600"
+                              disabled={!applyRadarTuning}
+                              value={radarTuning.absence_delay_sec}
+                              onChange={e => setRadarTuning({ ...radarTuning, absence_delay_sec: e.target.value })}
+                              className="w-full border border-slate-300 rounded-md text-xs p-2 font-mono disabled:bg-slate-100"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <p className="text-[11px] font-medium text-slate-600 mb-1.5">
+                            {t('modals.deviceSetup.gateTableHeader')}
+                          </p>
+                          <div className="border border-slate-200 rounded-md overflow-hidden">
+                            <table className="w-full table-fixed text-xs">
+                              <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                                <tr>
+                                  <th className="py-1.5 px-2.5 text-left font-semibold w-[36%]">{t('modals.deviceSetup.gateCol')}</th>
+                                  <th className="py-1.5 px-2 text-center font-semibold w-[32%]">{t('modals.deviceSetup.moveCol')}</th>
+                                  <th className="py-1.5 px-2 text-center font-semibold w-[32%]">{t('modals.deviceSetup.stillCol')}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {Array.from({ length: 9 }, (_, g) => (
+                                  <tr key={`rg-${g}`} className="hover:bg-slate-50/70">
+                                    <td className="py-1 px-2.5 font-mono text-slate-600">
+                                      RG {g} <span className="text-[10px] text-slate-400">({(g * 0.75).toFixed(2)}m)</span>
+                                    </td>
+                                    <td className="py-1 px-2">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        disabled={!applyRadarTuning}
+                                        value={radarTuning.move_threshold[g]}
+                                        onChange={e => handleGateThresholdChange('move_threshold', g, e.target.value)}
+                                        className="w-full border border-slate-200 rounded px-2 py-1 text-center font-mono text-xs disabled:bg-slate-100"
+                                      />
+                                    </td>
+                                    <td className="py-1 px-2">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        disabled={!applyRadarTuning}
+                                        value={radarTuning.still_threshold[g]}
+                                        onChange={e => handleGateThresholdChange('still_threshold', g, e.target.value)}
+                                        className="w-full border border-slate-200 rounded px-2 py-1 text-center font-mono text-xs disabled:bg-slate-100"
+                                      />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-100 bg-slate-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 shrink-0">

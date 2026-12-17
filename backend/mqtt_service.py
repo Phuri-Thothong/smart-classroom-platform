@@ -48,6 +48,8 @@ def sync_approved_node_config(client, node: Node, gateway_id: str, db: Session):
         "enabled": True,
         "gpio_config": caps.get("gpio_config", {}),
     }
+    if caps.get("sensor_tuning"):
+        config_data["sensor_tuning"] = caps["sensor_tuning"]
 
     topic = mqtt_shared.MQTT_CONFIG_TOPIC.format(node.node_id)
     client.publish(topic, json.dumps({"type": "config", "payload": config_data}))

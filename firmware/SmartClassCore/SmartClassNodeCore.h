@@ -21,6 +21,8 @@
 
 typedef void (*TelemetryFillCallback)(TelemetryPacket& pkt);
 typedef void (*CommandCallback)(uint8_t commandCode);
+typedef void (*SensorTuningCallback)(const SensorTuningPacket& cfg);
+typedef void (*RadarConfigCallback)(const RadarConfigPacket& cfg);
 
 class SmartClassNodeCore {
 public:
@@ -67,10 +69,17 @@ public:
     _pin2 = _prefs.getInt("pin_2", defaultPin2);
     _pin3 = _prefs.getInt("pin_3", defaultPin3);
     _pin4 = _prefs.getInt("pin_4", defaultPin4);
+    _luxDeltaThreshold = (uint16_t)_prefs.getUShort("lux_delta", 20);
+    _luxCooldownSec    = (uint16_t)_prefs.getUShort("lux_cd", 5);
+    _tempOffsetX10     = (int16_t)_prefs.getShort("t_off_x10", 0);
+    _humOffsetX10      = (int16_t)_prefs.getShort("h_off_x10", 0);
+    _vacancyHoldSec    = (uint16_t)_prefs.getUShort("vac_hold", 0);
     _prefs.end();
 
     if (_telemetryInterval < 5) _telemetryInterval = 300;
     if (_samplingInterval < 1) _samplingInterval = 5;
+    if (_luxDeltaThreshold < 1) _luxDeltaThreshold = 20;
+    if (_luxCooldownSec < 1) _luxCooldownSec = 5;
 
     // 3. เปิด Wi-Fi STA ก่อนอ่าน MAC Address จาก eFuse เพื่อสร้าง Unique ID
     WiFi.persistent(false);
@@ -251,6 +260,30 @@ public:
       }
     }
 
+    // 0.35 จัดการ Sensor Tuning Packet นอก Callback (บันทึก NVS และใช้ทันทีโดยไม่รีบูต)
+    if (_pendingTuningFlag) {
+      SensorTuningPacket tuneCopy;
+      portENTER_CRITICAL(&mux());
+      memcpy(&tuneCopy, &_pendingTuning, sizeof(SensorTuningPacket));
+      _pendingTuningFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      _applySensorTuningIfChanged(tuneCopy);
+    }
+
+    // 0.36 จัดการ HLK-LD2410B Radar Config Packet นอก Callback (ส่งต่อให้ Node เขียนผ่าน UART)
+    if (_pendingRadarCfgFlag) {
+      RadarConfigPacket radarCopy;
+      portENTER_CRITICAL(&mux());
+      memcpy(&radarCopy, &_pendingRadarCfg, sizeof(RadarConfigPacket));
+      _pendingRadarCfgFlag = false;
+      portEXIT_CRITICAL(&mux());
+
+      if (_radarConfigCb) {
+        _radarConfigCb(radarCopy);
+      }
+    }
+
     // 0.4 จัดการ Command Callback นอก Wi-Fi Task
     if (_pendingCommandFlag) {
       uint8_t cmdCode = 0;
@@ -419,6 +452,9 @@ public:
   // Callback Registration
   void onTelemetryFill(TelemetryFillCallback cb) { _telemetryFillCb = cb; }
   void onCommand(CommandCallback cb)             { _commandCb = cb; }
+  void onSensorTuning(SensorTuningCallback cb) { _sensorTuningCb = cb; }
+  void onRadarConfig(RadarConfigCallback cb)   { _radarConfigCb = cb; }
+
 
   // Getters
   bool isConfigured() const          { return _isConfigured; }
@@ -433,6 +469,12 @@ public:
   uint8_t getPin4() const            { return _pin4; }
   String getDeviceId() const         { return _deviceId; }
   String getResetReason() const      { return _bootResetReason; }
+  uint16_t getLuxDeltaThreshold() const { return _luxDeltaThreshold; }
+  uint16_t getLuxCooldownSec() const    { return _luxCooldownSec; }
+  int16_t  getTempOffsetX10() const     { return _tempOffsetX10; }
+  int16_t  getHumOffsetX10() const      { return _humOffsetX10; }
+  uint16_t getVacancyHoldSec() const    { return _vacancyHoldSec; }
+
 
 private:
   static SmartClassNodeCore*& instance() {
@@ -965,6 +1007,46 @@ private:
     return true;
   }
 
+  void _applySensorTuningIfChanged(const SensorTuningPacket& cfg) {
+    uint16_t newLuxDelta = (cfg.lux_delta_threshold >= 1 && cfg.lux_delta_threshold <= 2000) ? cfg.lux_delta_threshold : 20;
+    uint16_t newLuxCd    = (cfg.lux_cooldown_sec >= 1 && cfg.lux_cooldown_sec <= 300) ? cfg.lux_cooldown_sec : 5;
+    int16_t  newTempOff  = constrain(cfg.temp_offset_x10, (int16_t)-100, (int16_t)100);
+    int16_t  newHumOff   = constrain(cfg.hum_offset_x10, (int16_t)-200, (int16_t)200);
+    uint16_t newVacHold  = (cfg.vacancy_hold_sec <= 600) ? cfg.vacancy_hold_sec : 600;
+
+    bool identical = (_luxDeltaThreshold == newLuxDelta) &&
+                     (_luxCooldownSec == newLuxCd) &&
+                     (_tempOffsetX10 == newTempOff) &&
+                     (_humOffsetX10 == newHumOff) &&
+                     (_vacancyHoldSec == newVacHold);
+
+    if (identical) {
+      Serial.println("[Core] Received identical sensor tuning -> skipped NVS write.");
+      return;
+    }
+
+    _luxDeltaThreshold = newLuxDelta;
+    _luxCooldownSec    = newLuxCd;
+    _tempOffsetX10     = newTempOff;
+    _humOffsetX10      = newHumOff;
+    _vacancyHoldSec    = newVacHold;
+
+    _prefs.begin("smartclass", false);
+    _prefs.putUShort("lux_delta", _luxDeltaThreshold);
+    _prefs.putUShort("lux_cd", _luxCooldownSec);
+    _prefs.putShort("t_off_x10", _tempOffsetX10);
+    _prefs.putShort("h_off_x10", _humOffsetX10);
+    _prefs.putUShort("vac_hold", _vacancyHoldSec);
+    _prefs.end();
+
+    Serial.printf("[Core] Sensor tuning applied live -> LuxDelta:%u lx | LuxCD:%us | TempOff:%.1fC | HumOff:%.1f%% | VacHold:%us\n",
+                  _luxDeltaThreshold, _luxCooldownSec, _tempOffsetX10 / 10.0f, _humOffsetX10 / 10.0f, _vacancyHoldSec);
+
+    if (_sensorTuningCb) {
+      _sensorTuningCb(cfg);
+    }
+  }
+
   #if defined(ESP_IDF_VERSION_VAL) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0))
   static void _onDataSent(const wifi_tx_info_t* tx_info, esp_now_send_status_t status) {
     (void)tx_info;
@@ -1000,10 +1082,11 @@ private:
     if (!mac || !incomingData || len < 1) return;
     uint8_t msgType = incomingData[0];
 
-    // 1. LOCAL ACK (99)
+    // 1. LOCAL ACK (99) — รองรับ 2-byte LOCAL_ACK ที่แนบช่องสัญญาณจริงของ Gateway
     if (msgType == MSG_TYPE_LOCAL_ACK) {
       portENTER_CRITICAL(&mux());
       memcpy(_pendingGatewayMac, mac, 6);
+      _pendingAckChannel = (len >= 2) ? incomingData[1] : 0;
       _pendingAckReceived = true;
       portEXIT_CRITICAL(&mux());
       return;
@@ -1071,6 +1154,23 @@ private:
       memcpy(_pendingOtaSenderMac, mac, 6);
       memcpy(&_pendingOtaHttp, incomingData, sizeof(OtaHttpTriggerPacket));
       _pendingOtaHttpFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    // 5. ADVANCED SENSOR TUNING (16) & RADAR CONFIG (17)
+    if (msgType == MSG_TYPE_SENSOR_TUNING && len == sizeof(SensorTuningPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(&_pendingTuning, incomingData, sizeof(SensorTuningPacket));
+      _pendingTuningFlag = true;
+      portEXIT_CRITICAL(&mux());
+      return;
+    }
+
+    if (msgType == MSG_TYPE_RADAR_CONFIG && len == sizeof(RadarConfigPacket)) {
+      portENTER_CRITICAL(&mux());
+      memcpy(&_pendingRadarCfg, incomingData, sizeof(RadarConfigPacket));
+      _pendingRadarCfgFlag = true;
       portEXIT_CRITICAL(&mux());
       return;
     }
@@ -1167,6 +1267,20 @@ private:
 
   TelemetryFillCallback _telemetryFillCb = nullptr;
   CommandCallback _commandCb = nullptr;
+
+  uint16_t _luxDeltaThreshold = 20;
+  uint16_t _luxCooldownSec    = 5;
+  int16_t  _tempOffsetX10     = 0;
+  int16_t  _humOffsetX10      = 0;
+  uint16_t _vacancyHoldSec    = 0;
+
+  volatile bool _pendingTuningFlag   = false;
+  volatile bool _pendingRadarCfgFlag = false;
+  SensorTuningPacket _pendingTuning  = {};
+  RadarConfigPacket  _pendingRadarCfg = {};
+
+  SensorTuningCallback _sensorTuningCb = nullptr;
+  RadarConfigCallback  _radarConfigCb  = nullptr;
 };
 
 #endif

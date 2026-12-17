@@ -21,6 +21,9 @@
 #define MSG_TYPE_OTA_ACK          13  // Node -> Gateway (ตอบรับสถานะ START/DATA/END/HTTP)
 #define MSG_TYPE_OTA_ABORT        14  // Gateway -> Node (สั่งยกเลิก OTA กลางคัน)
 #define MSG_TYPE_OTA_HTTP_TRIGGER 15  // Gateway -> Node (Mode B Fallback: เกาะ SoftAP โหลด HTTP)
+// Remote Sensor Calibration & HLK-LD2410B UART Tuning
+#define MSG_TYPE_SENSOR_TUNING    16  // Gateway -> Node (ปรับเกณฑ์แสง, Offset อุณหภูมิ/ความชื้น, Vacancy Hold)
+#define MSG_TYPE_RADAR_CONFIG     17  // Gateway -> Node (เขียนค่า Max Gate, Delay, Sensitivity ลงชิป LD2410B ผ่าน UART)
 
 // Command Codes
 #define CMD_OFF            0
@@ -135,6 +138,27 @@ typedef struct __attribute__((packed)) {
   char     md5[33];
 } OtaHttpTriggerPacket;    // 172 bytes
 
+// ==========================================
+// ADVANCED SENSOR TUNING & RADAR CONFIG STRUCTS (Packed & <= 250B)
+// ==========================================
+typedef struct __attribute__((packed)) {
+  uint8_t  msg_type;             // MSG_TYPE_SENSOR_TUNING
+  uint16_t lux_delta_threshold;  // เกณฑ์ส่งแสงด่วน (lx) ค่าเริ่มต้น 20
+  uint16_t lux_cooldown_sec;     // ช่วงหน่วงส่ง Event แสง (วินาที) ค่าเริ่มต้น 5
+  int16_t  temp_offset_x10;      // ค่าชดเชยอุณหภูมิ x10 (เช่น -15 = -1.5°C)
+  int16_t  hum_offset_x10;       // ค่าชดเชยความชื้น x10 (เช่น +20 = +2.0%)
+  uint16_t vacancy_hold_sec;     // เวลาหน่วงเสริมก่อนรายงานห้องว่าง (วินาที) ค่าเริ่มต้น 0
+} SensorTuningPacket;            // 11 bytes
+
+typedef struct __attribute__((packed)) {
+  uint8_t  msg_type;             // MSG_TYPE_RADAR_CONFIG
+  uint8_t  max_move_gate;        // 2..8
+  uint8_t  max_still_gate;       // 2..8
+  uint16_t absence_delay_sec;    // 0..600 วินาที
+  uint8_t  move_threshold[9];    // Gate 0..8 (0..100, 100 = ปิด Gate)
+  uint8_t  still_threshold[9];   // Gate 0..8 (0..100, 100 = ปิด Gate)
+} RadarConfigPacket;             // 23 bytes
+
 // ตรวจสอบเพดาน 250 bytes ของ ESP-NOW ตั้งแต่ตอน Compile
 static_assert(sizeof(OtaStartPacket)       <= 250, "OtaStartPacket exceeds 250 bytes");
 static_assert(sizeof(OtaDataPacket)        <= 250, "OtaDataPacket exceeds 250 bytes");
@@ -142,6 +166,8 @@ static_assert(sizeof(OtaEndPacket)         <= 250, "OtaEndPacket exceeds 250 byt
 static_assert(sizeof(OtaAckPacket)         <= 250, "OtaAckPacket exceeds 250 bytes");
 static_assert(sizeof(OtaAbortPacket)       <= 250, "OtaAbortPacket exceeds 250 bytes");
 static_assert(sizeof(OtaHttpTriggerPacket) <= 250, "OtaHttpTriggerPacket exceeds 250 bytes");
+static_assert(sizeof(SensorTuningPacket) <= 250, "SensorTuningPacket exceeds 250 bytes");
+static_assert(sizeof(RadarConfigPacket)  <= 250, "RadarConfigPacket exceeds 250 bytes");
 
 // ==========================================
 // HELPER: CRC-16/CCITT-FALSE สำหรับตรวจความถูกต้องรายก้อน
