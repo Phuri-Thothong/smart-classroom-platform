@@ -154,7 +154,7 @@ function FieldInfoTooltip({ text, label }) {
             width: coords.width,
             transform: coords.placement === 'top' ? 'translateY(-100%)' : 'none',
           }}
-          className="z-[70] pointer-events-none rounded-lg bg-slate-900/95 text-slate-100 text-[11px] leading-relaxed px-3 py-2 shadow-xl border border-slate-700/80 whitespace-normal font-normal text-left"
+          className="z-70 pointer-events-none rounded-lg bg-slate-900/95 text-slate-100 text-[11px] leading-relaxed px-3 py-2 shadow-xl border border-slate-700/80 whitespace-normal font-normal text-left"
         >
           {text}
         </div>,
@@ -313,7 +313,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in duration-200">
 
         <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white gap-2">
           <h3 className="text-base sm:text-lg font-semibold text-slate-800 truncate">
@@ -519,7 +519,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                         {t('modals.deviceSetup.calibrationTitle')}
                       </h5>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-3 items-end">
                         {activeSensors.light && (
                           <>
                             <div>
@@ -671,10 +671,10 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                       </label>
 
                       <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                           <div>
                             <div className="flex items-center gap-1 mb-1">
-                              <label className={`text-[11px] font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <label className={`text-xs font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
                                 {t('modals.deviceSetup.maxMoveGate')}
                               </label>
                               <FieldInfoTooltip
@@ -686,7 +686,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                               disabled={!applyRadarTuning}
                               value={radarTuning.max_move_gate}
                               onChange={e => setRadarTuning({ ...radarTuning, max_move_gate: parseInt(e.target.value, 10) })}
-                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100 disabled:text-slate-400"
+                              className="w-full h-9 border border-slate-300 rounded-md text-xs px-2.5 bg-white font-mono disabled:bg-slate-100 disabled:text-slate-400"
                             >
                               {GATE_OPTIONS.map(g => (
                                 <option key={`mv-${g}`} value={g}>RG {g} ({(g * 0.75).toFixed(2)} m)</option>
@@ -695,7 +695,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                           </div>
                           <div>
                             <div className="flex items-center gap-1 mb-1">
-                              <label className={`text-[11px] font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <label className={`text-xs font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
                                 {t('modals.deviceSetup.maxStillGate')}
                               </label>
                               <FieldInfoTooltip
@@ -707,7 +707,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                               disabled={!applyRadarTuning}
                               value={radarTuning.max_still_gate}
                               onChange={e => setRadarTuning({ ...radarTuning, max_still_gate: parseInt(e.target.value, 10) })}
-                              className="w-full border border-slate-300 rounded-md text-xs p-2 bg-white font-mono disabled:bg-slate-100 disabled:text-slate-400"
+                              className="w-full h-9 border border-slate-300 rounded-md text-xs px-2.5 bg-white font-mono disabled:bg-slate-100 disabled:text-slate-400"
                             >
                               {GATE_OPTIONS.map(g => (
                                 <option key={`st-${g}`} value={g}>RG {g} ({(g * 0.75).toFixed(2)} m)</option>
@@ -716,7 +716,7 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                           </div>
                           <div>
                             <div className="flex items-center gap-1 mb-1">
-                              <label className={`text-[11px] font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <label className={`text-xs font-medium leading-tight ${applyRadarTuning ? 'text-slate-600' : 'text-slate-400'}`}>
                                 {t('modals.deviceSetup.absenceDelaySec')}
                               </label>
                               <FieldInfoTooltip
@@ -731,10 +731,11 @@ export default function DeviceSetupModal({ isOpen, onClose, onSave, device, room
                               disabled={!applyRadarTuning}
                               value={radarTuning.absence_delay_sec}
                               onChange={e => setRadarTuning({ ...radarTuning, absence_delay_sec: e.target.value })}
-                              className="w-full border border-slate-300 rounded-md text-xs p-2 font-mono disabled:bg-slate-100 disabled:text-slate-400"
+                              className="w-full h-9 border border-slate-300 rounded-md text-xs px-2.5 font-mono disabled:bg-slate-100 disabled:text-slate-400"
                             />
                           </div>
                         </div>
+
 
                         <div>
                           <div className="flex items-center gap-1 mb-1.5">
