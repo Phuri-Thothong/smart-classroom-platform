@@ -30,6 +30,7 @@ export default function DeviceManagementPanel({
   onSelectType,
   gatewayStatus,
   activeNodeOtaMap,
+  busyGatewayOtaMap = {},
   isAdmin,
   canOperateOta,
   onOpenBlocklist,
@@ -42,6 +43,27 @@ export default function DeviceManagementPanel({
   onDeleteDevice,
 }) {
   const { t } = useLanguage();
+
+  const getOtaButtonState = (device, isPending, isOffline, isGwOnline, isNodeOtaRunning) => {
+    const busyGwJob = device.gateway_id ? busyGatewayOtaMap[device.gateway_id] : null;
+    const isGatewayBusy = Boolean(busyGwJob && !isNodeOtaRunning);
+    const disabled = isPending
+      ? (!isGwOnline || isNodeOtaRunning || isGatewayBusy)
+      : (!isGwOnline || isOffline || isNodeOtaRunning || isGatewayBusy);
+
+    let title = t('dashboard.nodeOta');
+    if (isNodeOtaRunning) {
+      title = t('dashboard.otaInProgress');
+    } else if (isGatewayBusy) {
+      title = t('dashboard.otaGatewayBusy', { gatewayId: device.gateway_id });
+    } else if (!isGwOnline) {
+      title = t('dashboard.otaGatewayOffline');
+    } else if (!isPending && isOffline) {
+      title = t('dashboard.otaDeviceOffline');
+    }
+
+    return { disabled, title };
+  };
 
   return (
     <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col max-h-135 lg:max-h-none lg:h-120">
@@ -109,6 +131,7 @@ export default function DeviceManagementPanel({
               const isGwOnline = gatewayStatus[device.gateway_id] === 'online';
               const nodeOtaJob = activeNodeOtaMap[device.node_id];
               const isNodeOtaRunning = Boolean(nodeOtaJob);
+              const otaBtn = getOtaButtonState(device, isPending, isOffline, isGwOnline, isNodeOtaRunning);
 
               const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
               const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -190,9 +213,9 @@ export default function DeviceManagementPanel({
                             <button
                               type="button"
                               onClick={() => onOpenOta?.({ type: 'node', device })}
-                              disabled={!isGwOnline || isNodeOtaRunning}
-                              className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isNodeOtaRunning ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100'}`}
-                              title={isNodeOtaRunning ? t('dashboard.otaInProgress') : isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                              disabled={otaBtn.disabled}
+                              className={`p-1.5 rounded-md transition-colors ${otaBtn.disabled ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100'}`}
+                              title={otaBtn.title}
                             >
                               {isNodeOtaRunning ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
                             </button>
@@ -214,9 +237,9 @@ export default function DeviceManagementPanel({
                             <button
                               type="button"
                               onClick={() => onOpenOta?.({ type: 'node', device })}
-                              disabled={!isGwOnline || isOffline || isNodeOtaRunning}
-                              className={`p-1.5 rounded-md transition-colors ${!isGwOnline || isOffline || isNodeOtaRunning ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
-                              title={isNodeOtaRunning ? t('dashboard.otaInProgress') : !isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
+                              disabled={otaBtn.disabled}
+                              className={`p-1.5 rounded-md transition-colors ${otaBtn.disabled ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100'}`}
+                              title={otaBtn.title}
                             >
                               {isNodeOtaRunning ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
                             </button>
@@ -278,6 +301,7 @@ export default function DeviceManagementPanel({
                   const isGwOnline = gatewayStatus[device.gateway_id] === 'online';
                   const nodeOtaJob = activeNodeOtaMap[device.node_id];
                   const isNodeOtaRunning = Boolean(nodeOtaJob);
+                  const otaBtn = getOtaButtonState(device, isPending, isOffline, isGwOnline, isNodeOtaRunning);
 
                   const iconBgColor = isPending ? 'bg-amber-100 text-amber-600' : isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-100 text-blue-600';
                   const badgeColor = isOffline ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -366,9 +390,9 @@ export default function DeviceManagementPanel({
                                 <button
                                   type="button"
                                   onClick={() => onOpenOta?.({ type: 'node', device })}
-                                  disabled={!isGwOnline || isNodeOtaRunning}
-                                  className={`p-1.5 rounded shadow-sm transition-colors border shrink-0 ${!isGwOnline || isNodeOtaRunning ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border-indigo-100'}`}
-                                  title={isNodeOtaRunning ? t('dashboard.otaInProgress') : isGwOnline ? t('dashboard.nodeOta') : t('dashboard.otaGatewayOffline')}
+                                  disabled={otaBtn.disabled}
+                                  className={`p-1.5 rounded shadow-sm transition-colors border shrink-0 ${otaBtn.disabled ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border-indigo-100'}`}
+                                  title={otaBtn.title}
                                 >
                                   {isNodeOtaRunning ? <RefreshCw size={13} className="animate-spin" /> : <Upload size={13} />}
                                 </button>
@@ -402,9 +426,9 @@ export default function DeviceManagementPanel({
                                 <button
                                   type="button"
                                   onClick={() => onOpenOta?.({ type: 'node', device })}
-                                  disabled={!isGwOnline || isOffline || isNodeOtaRunning}
-                                  className={`p-1.5 rounded-md transition-colors shrink-0 ${!isGwOnline || isOffline || isNodeOtaRunning ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
-                                  title={isNodeOtaRunning ? t('dashboard.otaInProgress') : !isGwOnline ? t('dashboard.otaGatewayOffline') : isOffline ? t('dashboard.otaDeviceOffline') : t('dashboard.nodeOta')}
+                                  disabled={otaBtn.disabled}
+                                  className={`p-1.5 rounded-md transition-colors shrink-0 ${otaBtn.disabled ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
+                                  title={otaBtn.title}
                                 >
                                   {isNodeOtaRunning ? <RefreshCw size={15} className="animate-spin" /> : <Upload size={15} />}
                                 </button>

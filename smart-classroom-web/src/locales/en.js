@@ -71,6 +71,7 @@ export default {
     nodeOta: 'OTA Firmware Update',
     otaGatewayOffline: 'Gateway is offline (OTA unavailable)',
     otaDeviceOffline: 'Device is offline (OTA unavailable)',
+    otaGatewayBusy: 'Gateway {{gatewayId}} is busy with another OTA update',
     addRoom: 'Add Room',
     manageRooms: 'Manage Rooms',
     tabs: {

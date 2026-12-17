@@ -220,7 +220,7 @@ export default function DashboardTab({
     [gatewayStatus]
   );
 
-  const activeNodeOtaMap = useMemo(() => {
+    const activeNodeOtaMap = useMemo(() => {
     const map = {};
     otaJobs.forEach(job => {
       if (job.target_type === 'node' && job.status === 'in_progress') {
@@ -229,6 +229,20 @@ export default function DashboardTab({
     });
     return map;
   }, [otaJobs]);
+
+  const busyGatewayOtaMap = useMemo(() => {
+    const map = {};
+    otaJobs.forEach(job => {
+      if (job.status === 'in_progress') {
+        const gwId = job.gateway_id || (job.target_type === 'gateway' ? job.target_id : '');
+        if (gwId) {
+          map[gwId] = job;
+        }
+      }
+    });
+    return map;
+  }, [otaJobs]);
+
 
   const kpiStats = useMemo(() => {
     const scoped = liveDevices.filter(d => selectedRoom === 'All' || d.room_id === selectedRoom);
@@ -512,6 +526,7 @@ export default function DashboardTab({
           onSelectType={setSelectedType}
           gatewayStatus={gatewayStatus}
           activeNodeOtaMap={activeNodeOtaMap}
+          busyGatewayOtaMap={busyGatewayOtaMap}
           isAdmin={isAdmin}
           canOperateOta={canOperateOta}
           onOpenBlocklist={() => setIsBlocklistOpen(true)}

@@ -71,6 +71,7 @@ export default {
     nodeOta: 'อัปเดตเฟิร์มแวร์โหนด (OTA)',
     otaGatewayOffline: 'Gateway ออฟไลน์อยู่ (ไม่สามารถทำ OTA ได้)',
     otaDeviceOffline: 'อุปกรณ์ออฟไลน์อยู่ (ไม่สามารถทำ OTA ได้)',
+    otaGatewayBusy: 'เกตเวย์ {{gatewayId}} กำลังอัปเดต OTA อุปกรณ์อื่นอยู่',
     addRoom: 'เพิ่มห้องเรียน',
     manageRooms: 'จัดการห้องเรียน',
     tabs: {
