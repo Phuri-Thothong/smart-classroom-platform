@@ -6,12 +6,21 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { authFetch } from '../utils/api';
 
+const MAX_CONDITIONS = 5;
+
 const SENSOR_UNITS = {
   temperature: '°C',
   humidity: '%',
   light_lux: 'lx',
   power_usage_watts: 'W',
 };
+
+const createEmptyCondition = () => ({
+  sensor_node_id: '',
+  sensor_key: '',
+  condition_operator: '>',
+  condition_value: '',
+});
 
 const getNodeGpioConfig = (node) => {
   if (!node?.capabilities) return {};
@@ -25,6 +34,21 @@ const getNodeGpioConfig = (node) => {
   }
 };
 
+const getRuleConditions = (rule) => {
+  if (Array.isArray(rule?.conditions) && rule.conditions.length > 0) {
+    return rule.conditions;
+  }
+  if (rule?.sensor_node_id && rule?.sensor_key) {
+    return [{
+      sensor_node_id: rule.sensor_node_id,
+      sensor_key: rule.sensor_key,
+      condition_operator: rule.condition_operator,
+      condition_value: rule.condition_value,
+    }];
+  }
+  return [];
+};
+
 export default function RuleManager({ devices }) {
   const { showToast } = useToast();
   const { isAdmin } = useAuth();
@@ -34,9 +58,10 @@ export default function RuleManager({ devices }) {
   const [isAdding, setIsAdding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [formData, setFormData] = useState({
-    name: '', sensor_node_id: '', sensor_key: '',
-    condition_operator: '>', condition_value: '',
-    target_node_id: '', action: 'ON'
+    name: '',
+    conditions: [createEmptyCondition()],
+    target_node_id: '',
+    action: 'ON',
   });
 
   const fetchRules = async () => {
@@ -125,13 +150,14 @@ export default function RuleManager({ devices }) {
     return unit ? `${value} ${unit}` : value;
   };
 
-  const isBooleanKey = formData.sensor_key === 'occupancy';
-  const hasSelectedSensor = Boolean(formData.sensor_node_id);
-  const selectedSensorObj = triggerNodes.find(s => s.node_id === formData.sensor_node_id);
-  const sensorKeyOptions = getSensorKeyOptions(selectedSensorObj);
-  const selectedSensorRoom = selectedSensorObj?.room_id || '';
-  const availableTargets = controllers.filter(c => c.room_id === selectedSensorRoom);
-  const selectedUnit = SENSOR_UNITS[formData.sensor_key] || '';
+  const primaryCondition = formData.conditions[0] || createEmptyCondition();
+  const hasPrimarySensor = Boolean(primaryCondition.sensor_node_id);
+  const primarySensorObj = triggerNodes.find(s => s.node_id === primaryCondition.sensor_node_id);
+  const primaryRoom = primarySensorObj?.room_id || '';
+  const sameRoomTriggers = primaryRoom
+    ? triggerNodes.filter(s => s.room_id === primaryRoom)
+    : triggerNodes;
+  const availableTargets = controllers.filter(c => c.room_id === primaryRoom);
 
   const toggleRule = async (ruleId) => {
     if (!isAdmin) return;
@@ -158,18 +184,127 @@ export default function RuleManager({ devices }) {
     }
   };
 
+  const handleConditionSensorChange = (index, newNodeId) => {
+    const newSensorObj = triggerNodes.find(s => s.node_id === newNodeId);
+    const options = getSensorKeyOptions(newSensorObj);
+    const defaultKey = options[0]?.value || '';
+
+    let defaultOp = '>';
+    let defaultVal = '';
+    if (defaultKey === 'occupancy') {
+      defaultOp = '==';
+      defaultVal = 'TRUE';
+    } else if (defaultKey === 'light_lux') {
+      defaultOp = '<';
+      defaultVal = '';
+    }
+
+    setFormData(prev => {
+      const nextConditions = prev.conditions.map((cond, idx) =>
+        idx === index
+          ? {
+              sensor_node_id: newNodeId,
+              sensor_key: defaultKey,
+              condition_operator: defaultOp,
+              condition_value: defaultVal,
+            }
+          : cond
+      );
+
+      // หากเปลี่ยนโหนดหลักไปอยู่คนละห้อง ให้รีเซ็ตเงื่อนไขเสริมที่อยู่ต่างห้องและอุปกรณ์เป้าหมาย
+      if (index === 0) {
+        const nextRoom = newSensorObj?.room_id || '';
+        const cleanedConditions = nextConditions.map((cond, idx) => {
+          if (idx === 0 || !cond.sensor_node_id) return cond;
+          const nodeObj = triggerNodes.find(s => s.node_id === cond.sensor_node_id);
+          return nodeObj && nodeObj.room_id === nextRoom ? cond : createEmptyCondition();
+        });
+        return {
+          ...prev,
+          conditions: cleanedConditions,
+          target_node_id: '',
+        };
+      }
+
+      return { ...prev, conditions: nextConditions };
+    });
+  };
+
+  const handleConditionKeyChange = (index, newKey) => {
+    setFormData(prev => ({
+      ...prev,
+      conditions: prev.conditions.map((cond, idx) => {
+        if (idx !== index) return cond;
+        if (newKey === 'occupancy') {
+          return {
+            ...cond,
+            sensor_key: newKey,
+            condition_operator: '==',
+            condition_value: 'TRUE',
+          };
+        }
+        return {
+          ...cond,
+          sensor_key: newKey,
+          condition_operator: newKey === 'light_lux' ? '<' : '>',
+          condition_value: '',
+        };
+      }),
+    }));
+  };
+
+  const handleConditionFieldChange = (index, field, value) => {
+    setFormData(prev => ({
+      ...prev,
+      conditions: prev.conditions.map((cond, idx) =>
+        idx === index ? { ...cond, [field]: value } : cond
+      ),
+    }));
+  };
+
+  const handleAddCondition = () => {
+    if (!hasPrimarySensor || formData.conditions.length >= MAX_CONDITIONS) return;
+    setFormData(prev => ({
+      ...prev,
+      conditions: [...prev.conditions, createEmptyCondition()],
+    }));
+  };
+
+  const handleRemoveCondition = (index) => {
+    if (index === 0) return;
+    setFormData(prev => ({
+      ...prev,
+      conditions: prev.conditions.filter((_, idx) => idx !== index),
+    }));
+  };
+
   const handleSaveRule = async (e) => {
     e.preventDefault();
-    if (!isAdmin || !formData.sensor_key) return;
+    if (!isAdmin) return;
+
+    const normalizedConditions = formData.conditions.map(c => ({
+      sensor_node_id: c.sensor_node_id,
+      sensor_key: c.sensor_key,
+      condition_operator: c.condition_operator,
+      condition_value: String(c.condition_value).trim(),
+    }));
+
+    if (
+      normalizedConditions.length === 0 ||
+      normalizedConditions.some(c => !c.sensor_node_id || !c.sensor_key || !c.condition_operator || c.condition_value === '')
+    ) {
+      return;
+    }
 
     const payloadData = {
       name: formData.name.trim(),
-      sensor_node_id: formData.sensor_node_id,
-      sensor_key: formData.sensor_key,
-      condition_operator: formData.condition_operator,
-      condition_value: String(formData.condition_value).trim(),
+      sensor_node_id: normalizedConditions[0].sensor_node_id,
+      sensor_key: normalizedConditions[0].sensor_key,
+      condition_operator: normalizedConditions[0].condition_operator,
+      condition_value: normalizedConditions[0].condition_value,
+      conditions: normalizedConditions,
       target_node_id: formData.target_node_id,
-      action: formData.action
+      action: formData.action,
     };
 
     try {
@@ -186,57 +321,16 @@ export default function RuleManager({ devices }) {
       }
 
       setIsAdding(false);
-      setFormData({ name: '', sensor_node_id: '', sensor_key: '', condition_operator: '>', condition_value: '', target_node_id: '', action: 'ON' });
+      setFormData({
+        name: '',
+        conditions: [createEmptyCondition()],
+        target_node_id: '',
+        action: 'ON',
+      });
       fetchRules();
       showToast(t('toast.ruleCreated'), "success");
     } catch (error) {
       showToast(t('toast.ruleCreateError', { error: error.message }), "error");
-    }
-  };
-
-  const handleSensorChange = (e) => {
-    const newNodeId = e.target.value;
-    const newSensorObj = triggerNodes.find(s => s.node_id === newNodeId);
-    const options = getSensorKeyOptions(newSensorObj);
-    const defaultKey = options[0]?.value || '';
-
-    let defaultOp = '>';
-    let defaultVal = '';
-
-    if (defaultKey === 'occupancy') {
-      defaultOp = '==';
-      defaultVal = 'TRUE';
-    } else if (defaultKey === 'light_lux') {
-      defaultOp = '<';
-      defaultVal = '';
-    }
-
-    setFormData({
-      ...formData,
-      sensor_node_id: newNodeId,
-      sensor_key: defaultKey,
-      condition_operator: defaultOp,
-      condition_value: defaultVal,
-      target_node_id: ''
-    });
-  };
-
-  const handleSensorKeyChange = (e) => {
-    const newKey = e.target.value;
-    if (newKey === 'occupancy') {
-      setFormData({
-        ...formData,
-        sensor_key: newKey,
-        condition_operator: '==',
-        condition_value: 'TRUE',
-      });
-    } else {
-      setFormData({
-        ...formData,
-        sensor_key: newKey,
-        condition_operator: newKey === 'light_lux' ? '<' : '>',
-        condition_value: '',
-      });
     }
   };
 
@@ -286,105 +380,155 @@ export default function RuleManager({ devices }) {
             </div>
           </div>
 
-          {/* IF Condition Block */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-2 lg:col-span-4">
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.ifTrigger')}</label>
-              <select
-                required
-                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white"
-                value={formData.sensor_node_id}
-                onChange={handleSensorChange}
-              >
-                <option value="">{t('automation.selectTrigger')}</option>
-                {triggerNodes.map(s => (
-                  <option key={s.node_id} value={s.node_id}>
-                    {s.device_name || s.node_id} ({s.room_id || t('dashboard.unassigned')} · {s.device_type})
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* IF + AND Condition Blocks */}
+          <div className="space-y-3">
+            {formData.conditions.map((cond, idx) => {
+              const isFirst = idx === 0;
+              const nodeChoices = isFirst ? triggerNodes : sameRoomTriggers;
+              const selectedObj = nodeChoices.find(s => s.node_id === cond.sensor_node_id);
+              const keyOptions = getSensorKeyOptions(selectedObj);
+              const hasNode = Boolean(cond.sensor_node_id);
+              const isBoolKey = cond.sensor_key === 'occupancy';
+              const unit = SENSOR_UNITS[cond.sensor_key] || '';
 
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.key')}</label>
-              <select
-                required
-                disabled={!hasSelectedSensor}
-                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                value={formData.sensor_key}
-                onChange={handleSensorKeyChange}
-              >
-                {!hasSelectedSensor && <option value="">{t('automation.selectDeviceFirst')}</option>}
-                {sensorKeyOptions.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="lg:col-span-2">
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.operator')}</label>
-              <select
-                disabled={!hasSelectedSensor}
-                className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                value={formData.condition_operator}
-                onChange={e => setFormData({ ...formData, condition_operator: e.target.value })}
-              >
-                {isBooleanKey ? (
-                  <option value="==">==</option>
-                ) : (
-                  <>
-                    <option value=">">&gt;</option>
-                    <option value=">=">&gt;=</option>
-                    <option value="<">&lt;</option>
-                    <option value="<=">&lt;=</option>
-                    <option value="==">==</option>
-                  </>
-                )}
-              </select>
-            </div>
-
-            <div className="lg:col-span-3">
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                {t('automation.value')}{selectedUnit ? ` (${selectedUnit})` : ''}
-              </label>
-              {isBooleanKey ? (
-                <select
-                  disabled={!hasSelectedSensor}
-                  className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-medium bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                  value={formData.condition_value}
-                  onChange={e => setFormData({ ...formData, condition_value: e.target.value })}
+              return (
+                <div
+                  key={`cond-row-${idx}`}
+                  className={isFirst ? '' : 'pt-3 border-t border-dashed border-slate-300/80'}
                 >
-                  <option value="TRUE">{t('automation.valDetected')}</option>
-                  <option value="FALSE">{t('automation.valClear')}</option>
-                </select>
-              ) : (
-                <input
-                  type="number"
-                  step="0.1"
-                  required
-                  placeholder={t('automation.valuePlaceholder')}
-                  disabled={!hasSelectedSensor}
-                  className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                  value={formData.condition_value}
-                  onChange={e => setFormData({ ...formData, condition_value: e.target.value })}
-                />
-              )}
+                  {!isFirst && (
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[11px] font-bold tracking-wide">
+                        AND
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCondition(idx)}
+                        className="inline-flex items-center gap-1 text-xs text-rose-500 hover:text-rose-700 font-medium px-2 py-0.5 rounded hover:bg-rose-50 transition-colors"
+                      >
+                        <X size={13} />
+                        {t('automation.removeCondition')}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <label className="block text-xs font-medium text-slate-500 mb-1">
+                        {isFirst ? t('automation.ifTrigger') : t('automation.andConditionLabel')}
+                      </label>
+                      <select
+                        required
+                        className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white"
+                        value={cond.sensor_node_id}
+                        onChange={e => handleConditionSensorChange(idx, e.target.value)}
+                      >
+                        <option value="">{t('automation.selectTrigger')}</option>
+                        {nodeChoices.map(s => (
+                          <option key={s.node_id} value={s.node_id}>
+                            {s.device_name || s.node_id} ({s.room_id || t('dashboard.unassigned')} · {s.device_type})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.key')}</label>
+                      <select
+                        required
+                        disabled={!hasNode}
+                        className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                        value={cond.sensor_key}
+                        onChange={e => handleConditionKeyChange(idx, e.target.value)}
+                      >
+                        {!hasNode && <option value="">{t('automation.selectDeviceFirst')}</option>}
+                        {keyOptions.map(opt => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="lg:col-span-2">
+                      <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.operator')}</label>
+                      <select
+                        disabled={!hasNode}
+                        className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                        value={cond.condition_operator}
+                        onChange={e => handleConditionFieldChange(idx, 'condition_operator', e.target.value)}
+                      >
+                        {isBoolKey ? (
+                          <option value="==">==</option>
+                        ) : (
+                          <>
+                            <option value=">">&gt;</option>
+                            <option value=">=">&gt;=</option>
+                            <option value="<">&lt;</option>
+                            <option value="<=">&lt;=</option>
+                            <option value="==">==</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="lg:col-span-3">
+                      <label className="block text-xs font-medium text-slate-500 mb-1">
+                        {t('automation.value')}{unit ? ` (${unit})` : ''}
+                      </label>
+                      {isBoolKey ? (
+                        <select
+                          disabled={!hasNode}
+                          className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 font-medium bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                          value={cond.condition_value}
+                          onChange={e => handleConditionFieldChange(idx, 'condition_value', e.target.value)}
+                        >
+                          <option value="TRUE">{t('automation.valDetected')}</option>
+                          <option value="FALSE">{t('automation.valClear')}</option>
+                        </select>
+                      ) : (
+                        <input
+                          type="number"
+                          step="0.1"
+                          required
+                          placeholder={t('automation.valuePlaceholder')}
+                          disabled={!hasNode}
+                          className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                          value={cond.condition_value}
+                          onChange={e => handleConditionFieldChange(idx, 'condition_value', e.target.value)}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleAddCondition}
+                disabled={!hasPrimarySensor || formData.conditions.length >= MAX_CONDITIONS}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Plus size={14} />
+                {t('automation.addAndCondition')}
+              </button>
+              <span className="text-[11px] text-slate-400">{t('automation.maxConditionsHint')}</span>
             </div>
           </div>
 
           {/* THEN Action Block */}
-          <div className="pt-2 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div className="pt-3 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-6 lg:col-span-6">
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.thenTarget')}</label>
               <select
                 required
-                disabled={!hasSelectedSensor || availableTargets.length === 0}
+                disabled={!hasPrimarySensor || availableTargets.length === 0}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.target_node_id}
                 onChange={e => setFormData({ ...formData, target_node_id: e.target.value })}
               >
                 <option value="">
-                  {hasSelectedSensor && availableTargets.length === 0
+                  {hasPrimarySensor && availableTargets.length === 0
                     ? t('automation.noTargetInRoom')
                     : t('automation.selectTarget')}
                 </option>
@@ -397,7 +541,7 @@ export default function RuleManager({ devices }) {
             <div className="sm:col-span-3 lg:col-span-4">
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.action')}</label>
               <select
-                disabled={!hasSelectedSensor || availableTargets.length === 0}
+                disabled={!hasPrimarySensor || availableTargets.length === 0}
                 className="w-full border border-slate-300 rounded-md text-sm p-2 outline-none focus:ring-2 focus:ring-emerald-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 value={formData.action}
                 onChange={e => setFormData({ ...formData, action: e.target.value })}
@@ -410,7 +554,7 @@ export default function RuleManager({ devices }) {
             <div className="sm:col-span-3 lg:col-span-2">
               <button
                 type="submit"
-                disabled={!hasSelectedSensor || availableTargets.length === 0}
+                disabled={!hasPrimarySensor || availableTargets.length === 0}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {t('automation.saveRule')}
@@ -427,53 +571,60 @@ export default function RuleManager({ devices }) {
             {t('automation.noRules')}
           </div>
         ) : (
-          rules.map(rule => (
-            <div key={`m-rule-${rule.rule_id}`} className="border border-slate-200 rounded-lg p-3.5 space-y-2.5 bg-white">
-              <div className="flex items-start justify-between gap-3">
-                <p className="font-semibold text-sm text-slate-800 wrap-break-words">{rule.name}</p>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => toggleRule(rule.rule_id)}
-                    disabled={!isAdmin}
-                    title={!isAdmin ? t('automation.adminRequiredRule') : undefined}
-                    className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
-                  >
-                    <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
-                  </button>
-                  {isAdmin && (
+          rules.map(rule => {
+            const condList = getRuleConditions(rule);
+            return (
+              <div key={`m-rule-${rule.rule_id}`} className="border border-slate-200 rounded-lg p-3.5 space-y-2.5 bg-white">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-semibold text-sm text-slate-800 wrap-break-words">{rule.name}</p>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(rule)}
-                      className="text-red-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 transition-colors"
-                      title={t('common.delete')}
+                      onClick={() => toggleRule(rule.rule_id)}
+                      disabled={!isAdmin}
+                      title={!isAdmin ? t('automation.adminRequiredRule') : undefined}
+                      className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
                     >
-                      <Trash2 size={16} />
+                      <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
                     </button>
-                  )}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(rule)}
+                        className="text-red-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 transition-colors"
+                        title={t('common.delete')}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="text-xs text-slate-600 bg-slate-50 rounded-md p-2.5 space-y-1.5 border border-slate-100">
-                <div className="wrap-break-words">
-                  <span className="font-bold text-slate-500 mr-1">IF</span>
-                  <span className="font-semibold text-blue-600" title={rule.sensor_node_id}>{getDeviceLabel(rule.sensor_node_id)}</span>{' '}
-                  · {getSensorKeyLabel(rule.sensor_key)}{' '}
-                  <span className="font-bold text-slate-800">
-                    {rule.condition_operator} {formatConditionValue(rule.sensor_key, rule.condition_value)}
-                  </span>
-                </div>
-                <div className="flex items-center flex-wrap gap-1.5">
-                  <span className="font-bold text-slate-500">THEN</span>
-                  <span className={`font-semibold inline-flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                    <Power size={13} />
-                    {rule.action}
-                  </span>
-                  <span className="font-semibold text-slate-800 break-all" title={rule.target_node_id}>{getDeviceLabel(rule.target_node_id)}</span>
+                <div className="text-xs text-slate-600 bg-slate-50 rounded-md p-2.5 space-y-1.5 border border-slate-100">
+                  {condList.map((cond, idx) => (
+                    <div key={`m-cond-${rule.rule_id}-${idx}`} className="wrap-break-words">
+                      <span className={`inline-block font-bold mr-1.5 px-1.5 py-0.5 rounded text-[10px] ${idx === 0 ? 'bg-slate-200/80 text-slate-600' : 'bg-emerald-100 text-emerald-700'}`}>
+                        {idx === 0 ? 'IF' : 'AND'}
+                      </span>
+                      <span className="font-semibold text-blue-600" title={cond.sensor_node_id}>{getDeviceLabel(cond.sensor_node_id)}</span>{' '}
+                      · {getSensorKeyLabel(cond.sensor_key)}{' '}
+                      <span className="font-bold text-slate-800">
+                        {cond.condition_operator} {formatConditionValue(cond.sensor_key, cond.condition_value)}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-slate-200/60">
+                    <span className="font-bold text-slate-500">THEN</span>
+                    <span className={`font-semibold inline-flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      <Power size={13} />
+                      {rule.action}
+                    </span>
+                    <span className="font-semibold text-slate-800 break-all" title={rule.target_node_id}>{getDeviceLabel(rule.target_node_id)}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -493,50 +644,62 @@ export default function RuleManager({ devices }) {
             {rules.length === 0 ? (
               <tr><td colSpan={isAdmin ? 5 : 4} className="text-center py-8 text-slate-400">{t('automation.noRules')}</td></tr>
             ) : (
-              rules.map(rule => (
-                <tr key={rule.rule_id} className="hover:bg-slate-50 transition-colors">
-                  <td className="p-4">
-                    <button
-                      type="button"
-                      onClick={() => toggleRule(rule.rule_id)}
-                      disabled={!isAdmin}
-                      title={!isAdmin ? t('automation.adminRequiredRule') : undefined}
-                      className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
-                    >
-                      <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
-                    </button>
-                  </td>
-                  <td className="p-4 font-medium text-slate-800">{rule.name}</td>
-                  <td className="p-4 text-sm text-slate-600">
-                    IF <span className="font-semibold text-blue-600" title={rule.sensor_node_id}>{getDeviceLabel(rule.sensor_node_id)}</span>{' '}
-                    · {getSensorKeyLabel(rule.sensor_key)}{' '}
-                    <span className="font-bold text-slate-800">
-                      {rule.condition_operator} {formatConditionValue(rule.sensor_key, rule.condition_value)}
-                    </span>
-                  </td>
-                  <td className="p-4 text-sm text-slate-600 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`font-semibold flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                        <Power size={14} />
-                        {rule.action}
-                      </span>
-                      <span className="font-semibold" title={rule.target_node_id}>{getDeviceLabel(rule.target_node_id)}</span>
-                    </div>
-                  </td>
-                  {isAdmin && (
-                    <td className="p-4 text-right">
+              rules.map(rule => {
+                const condList = getRuleConditions(rule);
+                return (
+                  <tr key={rule.rule_id} className="hover:bg-slate-50 transition-colors">
+                    <td className="p-4 align-top">
                       <button
                         type="button"
-                        onClick={() => setDeleteTarget(rule)}
-                        className="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 transition-colors"
-                        title={t('common.delete')}
+                        onClick={() => toggleRule(rule.rule_id)}
+                        disabled={!isAdmin}
+                        title={!isAdmin ? t('automation.adminRequiredRule') : undefined}
+                        className={`w-10 h-5 rounded-full relative flex items-center transition-colors duration-300 ${rule.is_active ? 'bg-emerald-500' : 'bg-slate-300'} ${!isAdmin ? 'cursor-not-allowed opacity-70' : ''}`}
                       >
-                        <Trash2 size={16} />
+                        <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
                       </button>
                     </td>
-                  )}
-                </tr>
-              ))
+                    <td className="p-4 align-top font-medium text-slate-800">{rule.name}</td>
+                    <td className="p-4 align-top text-sm text-slate-600">
+                      <div className="space-y-1.5">
+                        {condList.map((cond, idx) => (
+                          <div key={`d-cond-${rule.rule_id}-${idx}`} className="flex items-baseline flex-wrap gap-x-1.5">
+                            <span className={`inline-block font-bold px-1.5 py-0.5 rounded text-[10px] shrink-0 ${idx === 0 ? 'bg-slate-200/80 text-slate-600' : 'bg-emerald-100 text-emerald-700'}`}>
+                              {idx === 0 ? 'IF' : 'AND'}
+                            </span>
+                            <span className="font-semibold text-blue-600" title={cond.sensor_node_id}>{getDeviceLabel(cond.sensor_node_id)}</span>
+                            <span>· {getSensorKeyLabel(cond.sensor_key)}</span>
+                            <span className="font-bold text-slate-800">
+                              {cond.condition_operator} {formatConditionValue(cond.sensor_key, cond.condition_value)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="p-4 align-top text-sm text-slate-600 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`font-semibold flex items-center gap-1 ${rule.action === 'ON' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          <Power size={14} />
+                          {rule.action}
+                        </span>
+                        <span className="font-semibold" title={rule.target_node_id}>{getDeviceLabel(rule.target_node_id)}</span>
+                      </div>
+                    </td>
+                    {isAdmin && (
+                      <td className="p-4 align-top text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(rule)}
+                          className="text-red-400 hover:text-red-600 p-1.5 rounded-md hover:bg-red-50 transition-colors"
+                          title={t('common.delete')}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

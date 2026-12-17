@@ -61,10 +61,12 @@ class AutomationRule(Base):
     sensor_node_id = Column(String)
     sensor_key = Column(String)
     condition_operator = Column(String)
-    condition_value = Column(String) 
+    condition_value = Column(String)
+    conditions = Column(JSON, nullable=True)  # List[{sensor_node_id, sensor_key, condition_operator, condition_value}]
     target_node_id = Column(String)
     action = Column(String)
     is_active = Column(Boolean, default=True)
+
 
 class ClassSchedule(Base):
     __tablename__ = "class_schedules"

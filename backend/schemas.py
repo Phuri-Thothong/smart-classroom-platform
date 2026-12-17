@@ -101,14 +101,70 @@ class DeviceConfig(BaseModel):
     gpio_config: Optional[Dict[str, int]] = {}
 
 
+class RuleCondition(BaseModel):
+    sensor_node_id: str = Field(..., min_length=1, max_length=100)
+    sensor_key: str = Field(..., min_length=1, max_length=64)
+    condition_operator: Literal[">", ">=", "<", "<=", "==", "!="]
+    condition_value: str = Field(..., min_length=1, max_length=64)
+
+    @field_validator("sensor_node_id", "sensor_key", "condition_value")
+    @classmethod
+    def clean_condition_str(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Condition field cannot be empty")
+        return cleaned
+
+
 class RuleCreate(BaseModel):
-    name: str
-    sensor_node_id: str
-    sensor_key: str
-    condition_operator: str
-    condition_value: str
-    target_node_id: str
-    action: str
+    name: str = Field(..., min_length=1, max_length=150)
+    sensor_node_id: Optional[str] = None
+    sensor_key: Optional[str] = None
+    condition_operator: Optional[Literal[">", ">=", "<", "<=", "==", "!="]] = None
+    condition_value: Optional[str] = None
+    conditions: Optional[List[RuleCondition]] = None
+    target_node_id: str = Field(..., min_length=1, max_length=100)
+    action: Literal["ON", "OFF"]
+
+    @field_validator("name", "target_node_id")
+    @classmethod
+    def clean_required_str(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def normalize_conditions(self):
+        if self.conditions and len(self.conditions) > 0:
+            if len(self.conditions) > 5:
+                raise ValueError("Maximum 5 AND conditions are allowed per rule")
+            primary = self.conditions[0]
+            self.sensor_node_id = primary.sensor_node_id
+            self.sensor_key = primary.sensor_key
+            self.condition_operator = primary.condition_operator
+            self.condition_value = primary.condition_value
+        else:
+            if not (
+                self.sensor_node_id
+                and self.sensor_key
+                and self.condition_operator
+                and self.condition_value is not None
+                and str(self.condition_value).strip()
+            ):
+                raise ValueError("At least one condition must be provided")
+            primary = RuleCondition(
+                sensor_node_id=self.sensor_node_id,
+                sensor_key=self.sensor_key,
+                condition_operator=self.condition_operator,
+                condition_value=str(self.condition_value),
+            )
+            self.conditions = [primary]
+            self.sensor_node_id = primary.sensor_node_id
+            self.sensor_key = primary.sensor_key
+            self.condition_operator = primary.condition_operator
+            self.condition_value = primary.condition_value
+        return self
 
 
 class ScheduleCreate(BaseModel):

@@ -8,23 +8,72 @@ from auth import get_current_user, require_admin
 
 router = APIRouter(prefix="", tags=["Automation"])
 
+def _normalize_rule_conditions(rule: AutomationRule) -> list:
+    raw = rule.conditions
+    if isinstance(raw, str):
+        try:
+            import json
+            raw = json.loads(raw)
+        except Exception:
+            raw = None
+    if isinstance(raw, list) and len(raw) > 0:
+        return raw
+    if rule.sensor_node_id and rule.sensor_key:
+        return [{
+            "sensor_node_id": rule.sensor_node_id,
+            "sensor_key": rule.sensor_key,
+            "condition_operator": rule.condition_operator,
+            "condition_value": rule.condition_value,
+        }]
+    return []
+
+
+def _serialize_rule(rule: AutomationRule) -> dict:
+    return {
+        "rule_id": rule.rule_id,
+        "name": rule.name,
+        "sensor_node_id": rule.sensor_node_id,
+        "sensor_key": rule.sensor_key,
+        "condition_operator": rule.condition_operator,
+        "condition_value": rule.condition_value,
+        "conditions": _normalize_rule_conditions(rule),
+        "target_node_id": rule.target_node_id,
+        "action": rule.action,
+        "is_active": rule.is_active,
+    }
+
+
 @router.get("/rules")
 def get_rules(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return db.query(AutomationRule).all()
+    rules = db.query(AutomationRule).order_by(AutomationRule.rule_id.asc()).all()
+    return [_serialize_rule(r) for r in rules]
+
 
 @router.post("/rules")
 def create_rule(rule: RuleCreate, db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    db_rule = AutomationRule(**rule.model_dump())
+    conditions_payload = [c.model_dump() for c in rule.conditions]
+    db_rule = AutomationRule(
+        name=rule.name,
+        sensor_node_id=rule.sensor_node_id,
+        sensor_key=rule.sensor_key,
+        condition_operator=rule.condition_operator,
+        condition_value=rule.condition_value,
+        conditions=conditions_payload,
+        target_node_id=rule.target_node_id,
+        action=rule.action,
+    )
     db.add(db_rule)
     db.commit()
     db.refresh(db_rule)
-    return db_rule
+    return _serialize_rule(db_rule)
+
 
 @router.delete("/rules/{rule_id}")
 def delete_rule(rule_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
     db.query(AutomationRule).filter(AutomationRule.rule_id == rule_id).delete()
     db.commit()
     return {"status": "success"}
+
 
 @router.put("/rules/{rule_id}/toggle")
 def toggle_rule(rule_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
@@ -34,7 +83,8 @@ def toggle_rule(rule_id: int, db: Session = Depends(get_db), _: User = Depends(r
     rule.is_active = not rule.is_active
     db.commit()
     db.refresh(rule)
-    return rule
+    return _serialize_rule(rule)
+
 
 @router.get("/schedules")
 def get_schedules(db: Session = Depends(get_db), _: User = Depends(get_current_user)):

@@ -8,7 +8,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func
+from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
 import uvicorn
 
@@ -216,9 +216,24 @@ def seed_default_developer():
         db.close()
 
 
+def ensure_schema_migrations():
+    """เพิ่มคอลัมน์ใหม่ให้ตารางเดิมบน Supabase/SQLite อัตโนมัติแบบปลอดภัย"""
+    try:
+        inspector = inspect(engine)
+        if "automation_rules" in inspector.get_table_names():
+            existing_cols = {col["name"] for col in inspector.get_columns("automation_rules")}
+            if "conditions" not in existing_cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE automation_rules ADD COLUMN conditions JSON"))
+                print("[DB] Migrated automation_rules: added 'conditions' JSON column")
+    except Exception as e:
+        print(f"[DB Migration Warning] {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations()
     seed_default_admin()
     seed_default_developer()
     threading.Thread(target=start_mqtt, daemon=True).start()

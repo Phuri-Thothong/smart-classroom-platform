@@ -256,54 +256,164 @@ def _handle_metadata(client, data: dict, db: Session):
                 sync_approved_node_config(client, node, new_gateway_id, db)
 
 
+def _get_rule_conditions(rule: AutomationRule) -> list:
+    raw = rule.conditions
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            raw = None
+    if isinstance(raw, list) and len(raw) > 0:
+        return raw
+    if rule.sensor_node_id and rule.sensor_key:
+        return [{
+            "sensor_node_id": rule.sensor_node_id,
+            "sensor_key": rule.sensor_key,
+            "condition_operator": rule.condition_operator,
+            "condition_value": rule.condition_value,
+        }]
+    return []
+
+
+def _check_single_condition(val, operator: str, thres) -> bool:
+    try:
+        if isinstance(val, bool):
+            val_str = "TRUE" if val else "FALSE"
+            thres_str = str(thres).strip().upper()
+            if operator == "==":
+                return val_str == thres_str
+            if operator == "!=":
+                return val_str != thres_str
+            return False
+
+        if operator == "==":
+            try:
+                return float(val) == float(thres)
+            except (ValueError, TypeError):
+                return str(val).strip().upper() == str(thres).strip().upper()
+
+        val_f = float(val)
+        thres_f = float(thres)
+        if operator == ">":
+            return val_f > thres_f
+        if operator == ">=":
+            return val_f >= thres_f
+        if operator == "<":
+            return val_f < thres_f
+        if operator == "<=":
+            return val_f <= thres_f
+        if operator == "!=":
+            return val_f != thres_f
+    except (ValueError, TypeError):
+        return False
+    return False
+
+
+def _is_timestamp_fresh(ts_val, timeout_sec: float) -> bool:
+    if not ts_val:
+        return False
+    try:
+        if isinstance(ts_val, str):
+            tel_time = datetime.fromisoformat(ts_val.replace("Z", "+00:00"))
+        else:
+            tel_time = ts_val
+        if tel_time.tzinfo is not None:
+            tel_time = tel_time.astimezone(timezone.utc).replace(tzinfo=None)
+        diff_utc = abs((datetime.utcnow() - tel_time).total_seconds())
+        diff_local = abs((datetime.now() - tel_time).total_seconds())
+        return min(diff_utc, diff_local) <= timeout_sec
+    except Exception:
+        return False
+
+
+def _get_fresh_sensor_values(node_id: str, current_device_id: str, current_values: dict, db: Session, cache: dict):
+    """ดึงค่า Telemetry ล่าสุดที่ยังไม่หมดอายุของโหนดสำหรับประเมินเงื่อนไขร่วม AND"""
+    if node_id == current_device_id:
+        return current_values
+    if node_id in cache:
+        return cache[node_id]
+
+    sensor_node = db.query(Node).filter(Node.node_id == node_id).first()
+    if not sensor_node or sensor_node.status in ("pending", "rejected"):
+        cache[node_id] = None
+        return None
+
+    s_caps = mqtt_shared.parse_capabilities(sensor_node.capabilities)
+    s_default_tel = mqtt_shared.get_default_telemetry_interval(sensor_node.device_type)
+    s_tel_interval = s_caps.get("telemetry_interval", s_default_tel)
+    s_timeout = max(NODE_TIMEOUT_MIN_GRACE, s_tel_interval * 3)
+
+    # 1. เช็กจาก RAM ก่อน (เร็วที่สุดและสดที่สุด)
+    last_seen = mqtt_shared.node_last_seen.get(node_id)
+    cached_tel = mqtt_shared.node_last_telemetry.get(node_id)
+    if last_seen and isinstance(cached_tel, dict):
+        if abs((datetime.utcnow() - last_seen).total_seconds()) <= s_timeout:
+            cache[node_id] = cached_tel
+            return cached_tel
+
+    # 2. Fallback อ่านแถวล่าสุดจาก DB กรณีเพิ่งรีสตาร์ต Backend
+    latest_tel = (
+        db.query(Telemetry)
+        .filter(Telemetry.node_id == node_id)
+        .order_by(Telemetry.telemetry_id.desc())
+        .first()
+    )
+    if latest_tel and _is_timestamp_fresh(latest_tel.timestamp, s_timeout):
+        t_data = latest_tel.data
+        if isinstance(t_data, str):
+            try:
+                t_data = json.loads(t_data)
+            except Exception:
+                t_data = None
+        if isinstance(t_data, dict):
+            cache[node_id] = t_data
+            return t_data
+
+    cache[node_id] = None
+    return None
+
+
 def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
     if not isinstance(sensor_values, dict):
         return
 
     active_rules = db.query(AutomationRule).filter(
-        AutomationRule.sensor_node_id == device_id,
         AutomationRule.is_active == True,
-    ).all()
+    ).order_by(AutomationRule.rule_id.asc()).all()
+
+    sensor_value_cache = {}
+    dispatched_targets = {}
 
     for rule in active_rules:
-        if rule.sensor_key not in sensor_values:
+        conditions = _get_rule_conditions(rule)
+        if not conditions:
             continue
 
-        val = sensor_values[rule.sensor_key]
-        thres = rule.condition_value
-        trigger = False
+        # ประเมินเฉพาะกฎที่มีโหนดที่เพิ่งส่งข้อมูลเข้ามาเป็นหนึ่งในเงื่อนไข
+        if not any(c.get("sensor_node_id") == device_id for c in conditions):
+            continue
 
-        try:
-            if isinstance(val, bool):
-                val_str = "TRUE" if val else "FALSE"
-                thres_str = str(thres).strip().upper()
-                if rule.condition_operator == "==":
-                    trigger = val_str == thres_str
-                elif rule.condition_operator == "!=":
-                    trigger = val_str != thres_str
-            else:
-                if rule.condition_operator == "==":
-                    try:
-                        trigger = float(val) == float(thres)
-                    except (ValueError, TypeError):
-                        trigger = str(val).strip().upper() == str(thres).strip().upper()
-                else:
-                    val_f = float(val)
-                    thres_f = float(thres)
-                    if rule.condition_operator == ">":
-                        trigger = val_f > thres_f
-                    elif rule.condition_operator == ">=":
-                        trigger = val_f >= thres_f
-                    elif rule.condition_operator == "<":
-                        trigger = val_f < thres_f
-                    elif rule.condition_operator == "<=":
-                        trigger = val_f <= thres_f
-                    elif rule.condition_operator == "!=":
-                        trigger = val_f != thres_f
-        except (ValueError, TypeError):
-            pass
+        # ตรวจเงื่อนไขทุกข้อแบบ AND (ต้องเป็นจริงครบทุกข้อ)
+        all_matched = True
+        for cond in conditions:
+            c_node_id = cond.get("sensor_node_id")
+            c_key = cond.get("sensor_key")
+            c_op = cond.get("condition_operator")
+            c_val = cond.get("condition_value")
+            if not (c_node_id and c_key and c_op):
+                all_matched = False
+                break
 
-        if not trigger:
+            cond_values = _get_fresh_sensor_values(c_node_id, device_id, sensor_values, db, sensor_value_cache)
+            if not isinstance(cond_values, dict) or c_key not in cond_values:
+                all_matched = False
+                break
+
+            if not _check_single_condition(cond_values[c_key], c_op, c_val):
+                all_matched = False
+                break
+
+        if not all_matched:
             continue
 
         target_node = db.query(Node).filter(Node.node_id == rule.target_node_id).first()
@@ -329,20 +439,8 @@ def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
                 .order_by(Telemetry.telemetry_id.desc())
                 .first()
             )
-            if latest_tel and latest_tel.timestamp:
-                try:
-                    if isinstance(latest_tel.timestamp, str):
-                        tel_time = datetime.fromisoformat(latest_tel.timestamp.replace("Z", "+00:00"))
-                    else:
-                        tel_time = latest_tel.timestamp
-                    if tel_time.tzinfo is not None:
-                        tel_time = tel_time.astimezone(timezone.utc).replace(tzinfo=None)
-                    diff_utc = abs((datetime.utcnow() - tel_time).total_seconds())
-                    diff_local = abs((datetime.now() - tel_time).total_seconds())
-                    if min(diff_utc, diff_local) <= t_timeout:
-                        is_target_online = True
-                except Exception:
-                    pass
+            if latest_tel and _is_timestamp_fresh(latest_tel.timestamp, t_timeout):
+                is_target_online = True
 
         gw_status = mqtt_shared.gateway_statuses.get(target_node.gateway_id, "offline")
         if gw_status != "online":
@@ -351,7 +449,9 @@ def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
         if not is_target_online:
             continue
 
-        target_current_state = mqtt_shared.node_last_states.get(rule.target_node_id)
+        target_current_state = dispatched_targets.get(rule.target_node_id)
+        if target_current_state is None:
+            target_current_state = mqtt_shared.node_last_states.get(rule.target_node_id)
         if target_current_state is None:
             if latest_tel is None:
                 latest_tel = (
@@ -371,16 +471,18 @@ def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
                 if isinstance(t_data, dict):
                     target_current_state = t_data.get("status", "OFF")
 
-        if str(target_current_state).upper() != str(rule.action).upper():
+        desired_action = str(rule.action).upper()
+        if str(target_current_state).upper() != desired_action:
             client.publish(
                 mqtt_shared.MQTT_COMMAND_TOPIC.format(rule.target_node_id),
-                json.dumps({"type": "command", "payload": {"device_id": rule.target_node_id, "action": rule.action}}),
+                json.dumps({"type": "command", "payload": {"device_id": rule.target_node_id, "action": desired_action}}),
             )
-            print(f"[Rule Engine] Triggered: {device_id} -> {rule.target_node_id} ({rule.action})")
+            dispatched_targets[rule.target_node_id] = desired_action
+            print(f"[Rule Engine] Triggered ({len(conditions)} cond): {device_id} -> {rule.target_node_id} ({desired_action})")
             db.add(SystemLog(
                 source="RULE",
                 log_type="ACTION",
-                message=f"Rule '{rule.name}' turned {rule.action} {rule.target_node_id}",
+                message=f"Rule '{rule.name}' turned {desired_action} {rule.target_node_id}",
             ))
             db.commit()
 
