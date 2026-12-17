@@ -6,7 +6,7 @@
 // ==========================================
 // FIRMWARE VERSION (เปลี่ยนเลขเวอร์ชันตรงนี้ก่อน Export .bin ทุกครั้ง)
 // ==========================================
-#define NODE_FIRMWARE_VERSION "2.1.4"
+#define NODE_FIRMWARE_VERSION "2.1.5"
 
 // ==========================================
 // DEFAULT PIN CONFIGURATION (Multi-Sensor Zone Node)
@@ -42,8 +42,10 @@ float cached_temp = 0.0;
 float cached_hum  = 0.0;
 float cached_lux  = 0.0;
 float last_sent_lux = -1.0;
-const float LUX_DELTA_THRESHOLD = 50.0; // ส่งทันทีเมื่อแสงเปลี่ยนเกิน ±50 Lux
-unsigned long lastSamplingTime = 0;
+const float LUX_DELTA_THRESHOLD           = 20.0;   // ส่งทันทีเมื่อแสงเปลี่ยนเกิน ±20 Lux (จูนสำหรับห้อง R201)
+const unsigned long LUX_EVENT_COOLDOWN_MS = 5000UL; // กันส่ง Event แสงถี่เกิน 5 วินาที (แยกจากเรดาร์)
+unsigned long lastSamplingTime     = 0;
+unsigned long lastLuxEventSendTime = 0;
 
 // --- Event-Driven Occupancy State ---
 int last_occupancy_state = -1;
@@ -261,8 +263,11 @@ void loop() {
       lastSamplingTime = now;
       sampleSensors();
 
-      // ถ้าค่าแสงเปลี่ยนเกินเกณฑ์ ให้ส่ง Telemetry ทันทีไม่ต้องรอครบ 5 นาที
-      if (has_bh1750 && last_sent_lux >= 0.0 && fabs(cached_lux - last_sent_lux) >= LUX_DELTA_THRESHOLD) {
+      // ถ้าค่าแสงเปลี่ยนเกิน ±20 Lux และพ้นช่วง Cooldown 5s ให้ส่ง Telemetry ทันทีไม่ต้องรอครบ 5 นาที
+      if (has_bh1750 && last_sent_lux >= 0.0 &&
+          fabs(cached_lux - last_sent_lux) >= LUX_DELTA_THRESHOLD &&
+          (now - lastLuxEventSendTime >= LUX_EVENT_COOLDOWN_MS)) {
+        lastLuxEventSendTime = now;
         Serial.printf("\n[Event] Lux Changed (%.1f -> %.1f)! Sending Immediate Telemetry...\n",
                       last_sent_lux, cached_lux);
         node.sendTelemetryNow();
