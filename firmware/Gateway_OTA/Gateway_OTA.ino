@@ -117,6 +117,8 @@ String wifiRollbackReason       = "";
 
 // Forward Declarations
 void processEspNowData(const uint8_t * mac, const uint8_t *incomingData, int len);
+void systemLog(String level, String message);
+void sendBuiltInTelemetry(String dev_id, int status);
 
 // ==========================================
 // WATCHDOG, RESET REASON & OTA ROLLBACK HELPERS
@@ -278,8 +280,15 @@ void parsePins(String pinStr, String type, String prefix) {
         vNodes[vNodeCount].telemetry_interval = 120;
         vNodes[vNodeCount].last_tel_time = 0;
         vNodes[vNodeCount].initial_sent = false;
+#if USE_PULSE_CONTACTOR
+        // ตั้งสถานะ OFF ก่อนเปิด OUTPUT เพื่อกันรีเลย์ Active Low กระตุกตอนบูต
+        digitalWrite(vNodes[vNodeCount].current_pin, RELAY_ACTIVE_LOW ? HIGH : LOW);
+        pinMode(vNodes[vNodeCount].current_pin, OUTPUT);
+        digitalWrite(vNodes[vNodeCount].current_pin, RELAY_ACTIVE_LOW ? HIGH : LOW);
+#else
         pinMode(vNodes[vNodeCount].current_pin, OUTPUT);
         digitalWrite(vNodes[vNodeCount].current_pin, LOW);
+#endif
         vNodeCount++;
         idx++;
       }
@@ -315,6 +324,13 @@ void triggerRelayPulse(int pin) {
 
 void handleRelayPulse(unsigned long now) {
   if (activePulsePin != -1 && (now - pulseStartMs >= PULSE_DURATION_MS)) {
+    relayWrite(activePulsePin, false);
+    activePulsePin = -1;
+  }
+}
+
+void clearActiveRelayPulse() {
+  if (activePulsePin != -1) {
     relayWrite(activePulsePin, false);
     activePulsePin = -1;
   }
@@ -2241,12 +2257,14 @@ void loop() {
 
   // 2. ทำงาน Gateway Self-OTA (เฟส 2)
   if (pendingGatewayOta && WiFi.status() == WL_CONNECTED) {
+    clearActiveRelayPulse();
     performGatewaySelfOta();
     return;
   }
 
   // 3. ทำงาน Hybrid Node OTA (เฟส 3)
   if (pendingNodeOta && WiFi.status() == WL_CONNECTED) {
+    clearActiveRelayPulse();
     performNodeOta();
     return;
   }
