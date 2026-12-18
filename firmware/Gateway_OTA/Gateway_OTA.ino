@@ -24,7 +24,19 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.4.4-S3"
+#define GW_FIRMWARE_VERSION "1.4.5-S3"
+
+// ==========================================
+// PULSE CONTACTOR CONTROL (K1=ON, K2=OFF) & AC FEEDBACK
+// ==========================================
+#define USE_PULSE_CONTACTOR     1      // 1 = โหมดพัลส์ K1/K2 ร่วมกับปุ่มกด 220V | 0 = โหมดรีเลย์ค้างเดิม
+#define RELAY_ACTIVE_LOW        1      // 1 = Active Low (รีเลย์ 4 ช่องทั่วไป) | 0 = Active High (เปลี่ยนตามผลเช็ก)
+#define PULSE_ON_PIN            4      // K1 (COM-NO) สั่งเปิด Contactor
+#define PULSE_OFF_PIN           5      // K2 (COM-NC) สั่งตัดคอยล์ Contactor
+#define PULSE_DURATION_MS       400UL  // ความกว้างพัลส์ 400ms
+#define USE_AC_FEEDBACK         0      // 0 = ยังไม่มีบอร์ด Optocoupler | 1 = ต่อเข้า AC_FEEDBACK_PIN แล้ว
+#define AC_FEEDBACK_PIN         6      // ขารับสัญญาณจาก Optocoupler 220V (GPIO ปลอดภัยของ S3)
+#define AC_FEEDBACK_ACTIVE_LOW  1      // 1 = มีไฟ 220V แล้วอ่านได้ LOW (PC817 ทั่วไป) | 0 = อ่านได้ HIGH
 
 // ==========================================
 // AUTO-RECOVERY, WATCHDOG & OTA CONFIGURATION
@@ -274,6 +286,64 @@ void parsePins(String pinStr, String type, String prefix) {
     }
     start = comma + 1;
   }
+}
+
+int activePulsePin = -1;
+unsigned long pulseStartMs = 0;
+
+unsigned long lastFeedbackPollMs = 0;
+int feedbackCandidateState = -1;
+int feedbackStableCount = 0;
+
+void relayWrite(int pin, bool active) {
+#if RELAY_ACTIVE_LOW
+  digitalWrite(pin, active ? LOW : HIGH);
+#else
+  digitalWrite(pin, active ? HIGH : LOW);
+#endif
+}
+
+void triggerRelayPulse(int pin) {
+  // ปิดพัลส์เก่าก่อนเสมอ กัน K1 และ K2 ทำงานชนกัน
+  if (activePulsePin != -1 && activePulsePin != pin) {
+    relayWrite(activePulsePin, false);
+  }
+  relayWrite(pin, true);
+  activePulsePin = pin;
+  pulseStartMs = millis();
+}
+
+void handleRelayPulse(unsigned long now) {
+  if (activePulsePin != -1 && (now - pulseStartMs >= PULSE_DURATION_MS)) {
+    relayWrite(activePulsePin, false);
+    activePulsePin = -1;
+  }
+}
+
+void handleAcFeedback(unsigned long now) {
+#if USE_AC_FEEDBACK
+  if (vNodeCount <= 0 || (now - lastFeedbackPollMs < 100UL)) return;
+  lastFeedbackPollMs = now;
+
+  int raw = digitalRead(AC_FEEDBACK_PIN);
+  int isOn = AC_FEEDBACK_ACTIVE_LOW ? (raw == LOW ? 1 : 0) : (raw == HIGH ? 1 : 0);
+
+  if (isOn == feedbackCandidateState) {
+    if (feedbackStableCount < 3) feedbackStableCount++;
+  } else {
+    feedbackCandidateState = isOn;
+    feedbackStableCount = 1;
+  }
+
+  if (feedbackStableCount >= 3 && vNodes[0].status != feedbackCandidateState) {
+    vNodes[0].status = feedbackCandidateState;
+    String devId = gateway_id + vNodes[0].suffix;
+    systemLog("INFO", "[AC-FB] Physical state changed -> " + String(isOn == 1 ? "ON" : "OFF") + " for " + devId);
+    sendBuiltInTelemetry(devId, vNodes[0].status);
+  }
+#else
+  (void)now;
+#endif
 }
 
 // ==========================================
@@ -1594,10 +1664,26 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
         }
 
         int new_status = (action == "ON") ? 1 : 0;
+#if USE_PULSE_CONTACTOR
+        if (vNodeIndex == 0) {
+          int pulsePin = (new_status == 1) ? PULSE_ON_PIN : PULSE_OFF_PIN;
+          triggerRelayPulse(pulsePin);
+          vNodes[vNodeIndex].status = new_status;
+          systemLog("INFO", "[Gateway] Executed PULSE " + action + " (" + String(PULSE_DURATION_MS) + "ms) on GPIO " + String(pulsePin));
+          sendBuiltInTelemetry(device_id, new_status);
+        } else {
+          relayWrite(vNodes[vNodeIndex].current_pin, new_status == 1);
+          vNodes[vNodeIndex].status = new_status;
+          systemLog("INFO", "[Gateway] Executed COMMAND (" + action + ") on GPIO " + String(vNodes[vNodeIndex].current_pin));
+          sendBuiltInTelemetry(device_id, new_status);
+        }
+#else
         digitalWrite(vNodes[vNodeIndex].current_pin, new_status == 1 ? HIGH : LOW);
         vNodes[vNodeIndex].status = new_status;
         systemLog("INFO", "[Gateway] Executed COMMAND (" + action + ") on GPIO " + String(vNodes[vNodeIndex].current_pin));
         sendBuiltInTelemetry(device_id, new_status);
+#endif
+
       }
       else if (endpoint == "config") {
         StaticJsonDocument<512> doc;
@@ -2013,6 +2099,21 @@ void setup() {
   vNodeCount = 0;
   parsePins(l_pins_str, "lighting", "L");
   parsePins(a_pins_str, "air_control", "A");
+#if USE_PULSE_CONTACTOR
+  // ตั้งสถานะ OFF ก่อน pinMode(OUTPUT) เพื่อกันรีเลย์ Active Low ลั่นตอนบูต
+  relayWrite(PULSE_ON_PIN, false);
+  pinMode(PULSE_ON_PIN, OUTPUT);
+  relayWrite(PULSE_ON_PIN, false);
+
+  relayWrite(PULSE_OFF_PIN, false);
+  pinMode(PULSE_OFF_PIN, OUTPUT);
+  relayWrite(PULSE_OFF_PIN, false);
+#endif
+
+#if USE_AC_FEEDBACK
+  pinMode(AC_FEEDBACK_PIN, INPUT_PULLUP);
+#endif
+
   preferences.begin("gw_config", true);
   for (int i = 0; i < vNodeCount; i++) {
     String key = "tel" + vNodes[i].suffix;
@@ -2116,6 +2217,8 @@ void loop() {
 
 #if !EXPERIMENT_MODE
   unsigned long now = millis();
+  handleRelayPulse(now);
+  handleAcFeedback(now);
 
   // 1. ดูแลการเชื่อมต่อ Wi-Fi และ MQTT แบบไม่บล็อก
   handleNetworkRecovery(now);
