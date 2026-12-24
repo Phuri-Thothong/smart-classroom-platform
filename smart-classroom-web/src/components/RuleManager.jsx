@@ -93,7 +93,7 @@ function FieldInfoTooltip({ text }) {
       {open && createPortal(
         <div
           style={{ top: pos.top, left: pos.left }}
-          className="fixed -translate-x-1/2 -translate-y-full z-[9999] w-64 sm:w-72 p-3 rounded-xl bg-slate-900 text-white text-xs leading-relaxed shadow-xl pointer-events-none"
+          className="fixed -translate-x-1/2 -translate-y-full z-9999 w-64 sm:w-72 p-3 rounded-xl bg-slate-900 text-white text-xs leading-relaxed shadow-xl pointer-events-none"
         >
           {text}
         </div>,

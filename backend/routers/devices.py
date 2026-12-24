@@ -396,6 +396,57 @@ def factory_reset_device_api(device_id: str, db: Session = Depends(get_db), admi
     db.commit()
     return {"status": "success"}
 
+
+@router.post("/{device_id}/reboot")
+def reboot_device_api(
+    device_id: str,
+    db: Session = Depends(get_db),
+    operator: User = Depends(require_ota_operator),
+):
+    node = db.query(Node).filter(Node.node_id == device_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    if node.status == "rejected":
+        raise HTTPException(status_code=400, detail="Cannot reboot a rejected device")
+
+    if not node.gateway_id:
+        raise HTTPException(status_code=400, detail="No gateway associated with this device")
+
+    # Built-in Virtual Nodes (-L, -A) รันอยู่บนบอร์ด Gateway ให้รีบูตที่หน้า Gateways แทน
+    if device_id.startswith(f"{node.gateway_id}-"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Built-in virtual node '{device_id}' shares Gateway hardware. Please reboot Gateway '{node.gateway_id}' instead.",
+        )
+
+    if not mqtt_shared.mqtt_client:
+        raise HTTPException(status_code=503, detail="MQTT broker is not connected")
+
+    gw_status = mqtt_shared.gateway_statuses.get(node.gateway_id, "offline")
+    if gw_status != "online":
+        raise HTTPException(status_code=409, detail=f"Gateway '{node.gateway_id}' is currently offline")
+
+    topic = mqtt_shared.MQTT_COMMAND_TOPIC.format(device_id)
+    mqtt_shared.mqtt_client.publish(
+        topic,
+        json.dumps({"type": "command", "payload": {"device_id": device_id, "action": "REBOOT"}}),
+    )
+
+    actor_label = operator.role.capitalize()
+    db.add(
+        SystemLog(
+            source="MANUAL",
+            log_type="ACTION",
+            message=f"{actor_label} '{operator.username}' triggered Remote Reboot for {device_id} via {node.gateway_id}",
+        )
+    )
+    db.commit()
+
+    return {"status": "sent", "device_id": device_id, "gateway_id": node.gateway_id, "action": "REBOOT"}
+
+
+
 def _normalize_version(ver: str | None) -> str:
     return (ver or "").strip().lstrip("vV").lower()
 

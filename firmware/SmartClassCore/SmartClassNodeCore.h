@@ -177,6 +177,15 @@ public:
       ESP.restart();
     }
 
+    // 0.15 จัดการ Remote Reboot นอก Callback (ไม่ล้างค่า NVS)
+    if (_pendingReboot) {
+      _pendingReboot = false;
+      if (_otaActive) _abortActiveOta("Remote Reboot requested");
+      Serial.println("[Core] Executing Remote Reboot (NVS preserved)...");
+      delay(300);
+      ESP.restart();
+    }
+
     // 0.2 จัดการคำสั่ง OTA (Mode A: ESP-NOW Chunked และ Mode B: SoftAP HTTP)
     if (_pendingOtaAbortFlag) {
       OtaAbortPacket abortCopy;
@@ -1108,6 +1117,10 @@ private:
         _pendingFactoryReset = true;
         return;
       }
+      if (pkt->command_code == CMD_REBOOT) {
+        _pendingReboot = true;
+        return;
+      }
       portENTER_CRITICAL(&mux());
       _pendingCommandCode = pkt->command_code;
       _pendingCommandFlag = true;
@@ -1243,6 +1256,7 @@ private:
 
   // ตัวแปรสื่อสารข้าม Task (Wi-Fi Task -> loop())
   volatile bool _pendingFactoryReset = false;
+  volatile bool _pendingReboot       = false;
   volatile bool _pendingConfigApply  = false;
   volatile bool _pendingAckReceived  = false;
   volatile bool _pendingCommandFlag  = false;

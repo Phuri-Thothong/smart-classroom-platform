@@ -28,6 +28,7 @@
 // Command Codes
 #define CMD_OFF            0
 #define CMD_ON             1
+#define CMD_REBOOT        98
 #define CMD_FACTORY_RESET  99
 
 // ค่า Default เมื่อ Platform ไม่ได้ระบุขามา

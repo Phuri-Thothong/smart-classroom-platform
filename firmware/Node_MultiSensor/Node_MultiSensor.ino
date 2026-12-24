@@ -6,7 +6,7 @@
 // ==========================================
 // FIRMWARE VERSION (เปลี่ยนเลขเวอร์ชันตรงนี้ก่อน Export .bin ทุกครั้ง)
 // ==========================================
-#define NODE_FIRMWARE_VERSION "2.1.6"
+#define NODE_FIRMWARE_VERSION "2.1.7"
 
 // ==========================================
 // DEFAULT PIN CONFIGURATION (Multi-Sensor Zone Node)

@@ -24,7 +24,7 @@
 
 #define EXPERIMENT_MODE 0
 #define EXPERIMENT_CHANNEL 1
-#define GW_FIRMWARE_VERSION "1.4.5-S3"
+#define GW_FIRMWARE_VERSION "1.4.6-S3"
 
 // ==========================================
 // PULSE CONTACTOR CONTROL (K1=ON, K2=OFF) & AC FEEDBACK
@@ -1837,6 +1837,27 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
           delay(35);
           esp_now_send(targetMac, (uint8_t *)&radarPkt, sizeof(radarPkt));
           systemLog("INFO", "[Gateway -> ESP-NOW] Tx: Forwarded RADAR_CONFIG to Node: " + device_id);
+        }
+      }
+      else if (endpoint == "command") {
+        String action = payloadObj["action"] | "";
+        action.toUpperCase();
+
+        CommandPacket cmdPkt = {};
+        cmdPkt.msg_type = MSG_TYPE_COMMAND;
+        bool validCmd = true;
+
+        if (action == "ON") cmdPkt.command_code = 1;
+        else if (action == "OFF") cmdPkt.command_code = 0;
+        else if (action == "REBOOT") cmdPkt.command_code = CMD_REBOOT;
+        else if (action == "RESET") cmdPkt.command_code = CMD_FACTORY_RESET;
+        else validCmd = false;
+
+        if (validCmd) {
+          esp_now_send(targetMac, (uint8_t *)&cmdPkt, sizeof(cmdPkt));
+          systemLog("INFO", "[Gateway -> ESP-NOW] Tx: Forwarded COMMAND (" + action + ") to Node: " + device_id);
+        } else {
+          systemLog("WARN", "[Gateway] Unknown command action '" + action + "' for " + device_id);
         }
       }
     } else {
