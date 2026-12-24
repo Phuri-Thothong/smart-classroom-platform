@@ -494,6 +494,30 @@ export default function DashboardTab({
     });
   };
 
+  const handleRebootNode = (device) => {
+    const label = device.device_name || device.node_id;
+    setModalState({
+      isOpen: true,
+      title: t('modals.confirm.rebootNodeTitle'),
+      message: t('modals.confirm.rebootNodeMsg', { name: label, id: device.node_id }),
+      type: 'warning',
+      confirmText: t('modals.confirm.yesReboot'),
+      onConfirm: () => {
+        authFetch(`/devices/${device.node_id}/reboot`, { method: 'POST' })
+          .then(async res => {
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.detail || 'Reboot failed');
+            }
+            fetchTelemetryAndLogs();
+            showToast(t('toast.nodeRebootSent', { id: device.node_id }), 'success');
+          })
+          .catch(err => showToast(t('toast.nodeRebootError', { error: err.message }), 'error'));
+        setModalState(prev => ({ ...prev, isOpen: false }));
+      }
+    });
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6">
       {/* ACTIVE OTA PROGRESS BANNER */}
@@ -534,6 +558,7 @@ export default function DashboardTab({
           onOpenManageRooms={onOpenManageRooms}
           onOpenDeviceSetup={onOpenDeviceSetup}
           onOpenOta={onOpenOta}
+          onRebootNode={handleRebootNode}
           onReject={handleReject}
           onFactoryReset={handleFactoryReset}
           onDeleteDevice={onDeleteDevice}

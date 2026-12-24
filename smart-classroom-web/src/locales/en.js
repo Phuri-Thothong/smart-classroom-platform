@@ -168,6 +168,7 @@ export default {
       failed: 'Firmware update failed',
       timeout: 'OTA timed out waiting for device response',
     },
+    rebootNode: 'Remote Reboot',
   },
   gateways: {
     title: 'Gateway Management',
@@ -615,6 +616,8 @@ export default {
       changeWifiTitle: 'Switch Gateway Wi-Fi?',
       changeWifiMsg: 'Switch {{gatewayId}} to "{{ssid}}" ({{mode}})? The gateway will reboot to test the new network and automatically roll back to its previous Wi-Fi if connection fails.',
       yesChangeWifi: 'Yes, Switch Wi-Fi',
+      rebootNodeTitle: 'Confirm Device Reboot',
+      rebootNodeMsg: 'Send a remote reboot command to {{name}} ({{id}})? All saved settings and sensor calibrations will be preserved.',
     },
   },
   toast: {
@@ -667,5 +670,7 @@ export default {
     gatewayDeleteError: 'Failed to delete gateway: {{error}}',
     gatewayWifiSent: 'Wi-Fi update sent to {{gatewayId}} (testing "{{ssid}}" with auto-rollback)',
     gatewayWifiError: 'Failed to update gateway Wi-Fi: {{error}}',
+    nodeRebootSent: 'Reboot command sent to {{id}}',
+    nodeRebootError: 'Failed to reboot device: {{error}}',
   },
 };

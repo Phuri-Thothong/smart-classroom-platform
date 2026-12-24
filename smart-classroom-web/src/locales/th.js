@@ -168,6 +168,7 @@ export default {
       failed: 'อัปเดตเฟิร์มแวร์ไม่สำเร็จ',
       timeout: 'หมดเวลารอการตอบกลับจากอุปกรณ์',
     },
+    rebootNode: 'รีบูตระยะไกล',
   },
   gateways: {
     title: 'จัดการเกตเวย์',
@@ -615,6 +616,8 @@ export default {
       changeWifiTitle: 'ยืนยันการเปลี่ยน Wi-Fi เกตเวย์?',
       changeWifiMsg: 'ต้องการสลับ {{gatewayId}} ไปยัง "{{ssid}}" ({{mode}}) หรือไม่? เกตเวย์จะรีบูตเพื่อทดสอบเครือข่ายใหม่ และจะถอยกลับ Wi-Fi เดิมอัตโนมัติหากเชื่อมต่อไม่สำเร็จ',
       yesChangeWifi: 'ยืนยัน เปลี่ยน Wi-Fi',
+      rebootNodeTitle: 'ยืนยันการรีบูตอุปกรณ์',
+      rebootNodeMsg: 'ต้องการสั่งรีบูต {{name}} ({{id}}) ระยะไกลหรือไม่? ค่าตั้งค่าและค่าปรับจูนเซนเซอร์ทั้งหมดจะยังคงอยู่เหมือนเดิม',
     },
   },
   toast: {
@@ -667,5 +670,7 @@ export default {
     gatewayDeleteError: 'ลบเกตเวย์ไม่สำเร็จ: {{error}}',
     gatewayWifiSent: 'ส่งคำสั่งเปลี่ยน Wi-Fi ไปยัง {{gatewayId}} แล้ว (กำลังทดสอบ "{{ssid}}" พร้อมระบบย้อนกลับอัตโนมัติ)',
     gatewayWifiError: 'ส่งคำสั่งเปลี่ยน Wi-Fi ไม่สำเร็จ: {{error}}',
+    nodeRebootSent: 'ส่งคำสั่งรีบูตไปยัง {{id}} เรียบร้อยแล้ว',
+    nodeRebootError: 'ไม่สามารถสั่งรีบูตอุปกรณ์ได้: {{error}}',
   },
 };
