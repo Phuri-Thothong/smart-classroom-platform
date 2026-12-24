@@ -221,21 +221,6 @@ export default function DeviceManagementPanel({
                               {isNodeOtaRunning ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
                             </button>
                           )}
-                          {!isVirtualNode && (
-                            <button
-                              type="button"
-                              onClick={() => onRebootNode?.(device)}
-                              disabled={isOffline || !isGwOnline || isNodeOtaRunning}
-                              className={`p-1.5 rounded-md transition-colors ${
-                                isOffline || !isGwOnline || isNodeOtaRunning
-                                  ? 'text-slate-300 bg-slate-50 cursor-not-allowed'
-                                  : 'text-amber-600 bg-amber-50/70 hover:bg-amber-100'
-                              }`}
-                              title={t('dashboard.rebootNode')}
-                            >
-                              <RotateCw size={16} />
-                            </button>
-                          )}
                           {isAdmin && (
                             <>
                               <button type="button" onClick={() => onReject(device.node_id)} className="flex items-center px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded shadow-sm transition-colors border border-red-100">
@@ -258,6 +243,21 @@ export default function DeviceManagementPanel({
                               title={otaBtn.title}
                             >
                               {isNodeOtaRunning ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
+                            </button>
+                          )}
+                          {!isVirtualNode && (
+                            <button
+                              type="button"
+                              onClick={() => onRebootNode?.(device)}
+                              disabled={isOffline || !isGwOnline || isNodeOtaRunning}
+                              className={`p-1.5 rounded-md transition-colors ${
+                                isOffline || !isGwOnline || isNodeOtaRunning
+                                  ? 'text-slate-300 bg-slate-50 cursor-not-allowed'
+                                  : 'text-amber-600 bg-amber-50/70 hover:bg-amber-100'
+                              }`}
+                              title={t('dashboard.rebootNode')}
+                            >
+                              <RotateCw size={16} />
                             </button>
                           )}
                           {isAdmin && (
@@ -413,21 +413,6 @@ export default function DeviceManagementPanel({
                                   {isNodeOtaRunning ? <RefreshCw size={13} className="animate-spin" /> : <Upload size={13} />}
                                 </button>
                               )}
-                              {!isVirtualNode && (
-                                <button
-                                  type="button"
-                                  onClick={() => onRebootNode?.(device)}
-                                  disabled={isOffline || !isGwOnline || isNodeOtaRunning}
-                                  className={`p-1.5 rounded-md transition-colors shrink-0 ${
-                                    isOffline || !isGwOnline || isNodeOtaRunning
-                                      ? 'text-slate-300 cursor-not-allowed'
-                                      : 'text-slate-400 hover:bg-amber-50 hover:text-amber-600'
-                                  }`}
-                                  title={t('dashboard.rebootNode')}
-                                >
-                                  <RotateCw size={15} />
-                                </button>
-                              )}
                               {isAdmin ? (
                                 <>
                                   <button
@@ -462,6 +447,21 @@ export default function DeviceManagementPanel({
                                   title={otaBtn.title}
                                 >
                                   {isNodeOtaRunning ? <RefreshCw size={15} className="animate-spin" /> : <Upload size={15} />}
+                                </button>
+                              )}
+                              {!isVirtualNode && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRebootNode?.(device)}
+                                  disabled={isOffline || !isGwOnline || isNodeOtaRunning}
+                                  className={`p-1.5 rounded-md transition-colors shrink-0 ${
+                                    isOffline || !isGwOnline || isNodeOtaRunning
+                                      ? 'text-slate-300 cursor-not-allowed'
+                                      : 'text-slate-400 hover:bg-amber-50 hover:text-amber-600'
+                                  }`}
+                                  title={t('dashboard.rebootNode')}
+                                >
+                                  <RotateCw size={15} />
                                 </button>
                               )}
                               {isAdmin ? (
