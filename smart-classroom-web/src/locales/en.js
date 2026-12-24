@@ -300,6 +300,8 @@ export default {
     cooldownSec: 'Target Cooldown (sec)',
     durationBadge: 'Hold {{sec}}s',
     cooldownBadge: 'Cooldown {{sec}}s',
+    durationSecTip: 'Continuous time (seconds) all conditions must stay true before triggering. Resets if any sensor fluctuates (0 = trigger immediately).',
+    cooldownSecTip: 'Minimum rest period (seconds) per target device after switching, preventing rapid cycling of lights or AC compressors (180s recommended for AC).',
   },
   users: {
     title: 'User Management',

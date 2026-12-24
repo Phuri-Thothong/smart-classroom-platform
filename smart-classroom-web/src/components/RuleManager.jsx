@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { Settings, Trash2, Power, Plus, Activity, X, Clock } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Settings, Trash2, Power, Plus, Activity, X, Clock, Info } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -48,6 +49,60 @@ const getRuleConditions = (rule) => {
   }
   return [];
 };
+
+function FieldInfoTooltip({ text }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const btnRef = useRef(null);
+
+  const updatePos = () => {
+    if (!btnRef.current) return;
+    const rect = btnRef.current.getBoundingClientRect();
+    setPos({
+      top: rect.top - 8,
+      left: Math.min(Math.max(rect.left + rect.width / 2, 148), window.innerWidth - 148),
+    });
+  };
+
+  const handleOpen = () => {
+    updatePos();
+    setOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onMouseEnter={handleOpen}
+        onMouseLeave={() => setOpen(false)}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (open) setOpen(false);
+          else handleOpen();
+        }}
+        onBlur={() => setOpen(false)}
+        className={`inline-flex items-center justify-center rounded-full transition-colors cursor-help ${
+          open ? 'text-indigo-600' : 'text-slate-400 hover:text-indigo-600'
+        }`}
+        aria-label={text}
+      >
+        <Info size={13} />
+      </button>
+      {open && createPortal(
+        <div
+          style={{ top: pos.top, left: pos.left }}
+          className="fixed -translate-x-1/2 -translate-y-full z-[9999] w-64 sm:w-72 p-3 rounded-xl bg-slate-900 text-white text-xs leading-relaxed shadow-xl pointer-events-none"
+        >
+          {text}
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
 
 export default function RuleManager({ devices }) {
   const { showToast } = useToast();
@@ -385,7 +440,10 @@ export default function RuleManager({ devices }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.durationSec')}</label>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-1">
+                <span>{t('automation.durationSec')}</span>
+                <FieldInfoTooltip text={t('automation.durationSecTip')} />
+              </label>
               <input
                 type="number"
                 min="0"
@@ -397,7 +455,10 @@ export default function RuleManager({ devices }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.cooldownSec')}</label>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-1">
+                <span>{t('automation.cooldownSec')}</span>
+                <FieldInfoTooltip text={t('automation.cooldownSecTip')} />
+              </label>
               <input
                 type="number"
                 min="0"
