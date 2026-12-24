@@ -7,6 +7,7 @@ class Room(Base):
     
     room_id = Column(String, primary_key=True, index=True)
     room_name = Column(String, nullable=False)
+    pre_cool_minutes = Column(Integer, default=15, nullable=False)
 
 class Gateway(Base):
     __tablename__ = "gateways"

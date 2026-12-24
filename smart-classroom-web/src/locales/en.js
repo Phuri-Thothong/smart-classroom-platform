@@ -303,6 +303,11 @@ export default {
     cooldownBadge: 'Cooldown {{sec}}s',
     durationSecTip: 'Continuous time (seconds) all conditions must stay true before triggering. Resets if any sensor fluctuates (0 = trigger immediately).',
     cooldownSecTip: 'Minimum rest period (seconds) per target device after switching, preventing rapid cycling of lights or AC compressors (180s recommended for AC).',
+    preCoolLabel: 'AC Pre-cool Lead Time',
+    preCoolHint: 'Configured per room (set 0 to turn on AC right at class start)',
+    minutesUnit: 'min',
+    preCoolReadOnly: '{{min}} min early',
+    preCoolOnTime: 'At class start',
   },
   users: {
     title: 'User Management',
@@ -672,5 +677,7 @@ export default {
     gatewayWifiError: 'Failed to update gateway Wi-Fi: {{error}}',
     nodeRebootSent: 'Reboot command sent to {{id}}',
     nodeRebootError: 'Failed to reboot device: {{error}}',
+    preCoolUpdated: 'Updated pre-cool time for room {{room}} to {{min}} min',
+    preCoolUpdateError: 'Failed to update pre-cool time: {{error}}',
   },
 };

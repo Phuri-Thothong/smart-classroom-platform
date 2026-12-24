@@ -28,6 +28,7 @@ load_dotenv()
 PRE_COOL_MINUTES = int(os.getenv("PRE_COOL_MINUTES", 15))
 NODE_TIMEOUT_MIN_GRACE = int(os.getenv("NODE_TIMEOUT_MIN_GRACE", 45))
 NODE_MONITOR_INTERVAL = int(os.getenv("NODE_MONITOR_INTERVAL", 30))
+BANGKOK_TZ = timezone(timedelta(hours=7))
 
 # --- ตั้งค่า Logging เพื่อเขียน Log จากฮาร์ดแวร์ลงไฟล์ gateway_flow.log ---
 log_file_path = os.path.join(os.path.dirname(__file__), "..", "simulation", "virtual_gateway", "gateway_flow.log")
@@ -146,28 +147,72 @@ def monitor_node_health():
 def check_schedules_and_trigger():
     db = SessionLocal()
     try:
-        now = datetime.now()
+        now = datetime.now(BANGKOK_TZ)
         current_day = (now.isoweekday() % 7) + 1
         current_time = now.time()
+        current_secs = current_time.hour * 3600 + current_time.minute * 60 + current_time.second
+
         todays_classes = db.query(ClassSchedule).filter(ClassSchedule.day_of_week == current_day).all()
+        if not todays_classes:
+            return
+
+        rooms = db.query(Room).all()
+        room_precool_map = {
+            r.room_id: (r.pre_cool_minutes if r.pre_cool_minutes is not None else PRE_COOL_MINUTES)
+            for r in rooms
+        }
+
+        # จัดกลุ่มคาบเรียนตามห้องเพื่อตรวจจับคาบเรียนติดกัน (Back-to-Back)
+        classes_by_room = {}
+        for c in todays_classes:
+            classes_by_room.setdefault(c.room_id, []).append(c)
 
         for cls in todays_classes:
-            start_datetime = datetime.combine(now.date(), cls.start_time)
-            pre_start_datetime = start_datetime - timedelta(minutes=PRE_COOL_MINUTES)
-            pre_start_time = pre_start_datetime.time()
-            current_secs = current_time.hour * 3600 + current_time.minute * 60 + current_time.second
-            pre_start_secs = pre_start_time.hour * 3600 + pre_start_time.minute * 60 + pre_start_time.second
+            pre_cool_min = max(0, int(room_precool_map.get(cls.room_id, PRE_COOL_MINUTES)))
             start_secs = cls.start_time.hour * 3600 + cls.start_time.minute * 60 + cls.start_time.second
             end_secs = cls.end_time.hour * 3600 + cls.end_time.minute * 60 + cls.end_time.second
+            pre_start_secs = max(0, start_secs - (pre_cool_min * 60))
+
+            # 1. เปิดแอร์ล่วงหน้าตามค่า Pre-cool ของห้อง (หากตั้ง 0 จะเปิดตรงเวลาเริ่มเรียน)
             if pre_start_secs <= current_secs < pre_start_secs + 60:
-                print(f"[Scheduler] {PRE_COOL_MINUTES}-Min Pre-cool triggered for {cls.subject_code} in {cls.room_id}")
+                print(f"[Scheduler] {pre_cool_min}-Min Pre-cool triggered for {cls.subject_code} in {cls.room_id}")
                 trigger_room_devices(db, cls.room_id, "ON", ["air_control"])
+
+            # 2. เปิดไฟตรงเวลาเริ่มเรียน
             if start_secs <= current_secs < start_secs + 60:
                 print(f"[Scheduler] Class Started: {cls.subject_code} in {cls.room_id}")
                 trigger_room_devices(db, cls.room_id, "ON", ["lighting"])
+
+            # 3. จบคาบเรียน -> ตรวจว่ามีคาบต่อทันทีหรือไม่ก่อนสั่งปิดไฟ/แอร์
             if end_secs <= current_secs < end_secs + 60:
-                print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}. Turning off devices.")
-                trigger_room_devices(db, cls.room_id, "OFF", ["lighting", "air_control"])
+                same_room_list = classes_by_room.get(cls.room_id, [])
+                keep_lighting_on = False
+                keep_ac_on = False
+
+                for other in same_room_list:
+                    if other.id == cls.id:
+                        continue
+                    other_start_secs = other.start_time.hour * 3600 + other.start_time.minute * 60 + other.start_time.second
+                    gap_secs = other_start_secs - end_secs
+                    # มีคาบต่อทันที (เว้นห่างไม่เกิน 1 นาที) -> ไม่ปิดไฟและแอร์
+                    if 0 <= gap_secs <= 60:
+                        keep_lighting_on = True
+                        keep_ac_on = True
+                    # คาบถัดไปอยู่ในระยะเปิดแอร์ล่วงหน้าแล้ว -> คงแอร์ไว้ไม่ให้ตัดต่อรัว
+                    elif 0 <= gap_secs <= (pre_cool_min * 60):
+                        keep_ac_on = True
+
+                types_to_turn_off = []
+                if not keep_lighting_on:
+                    types_to_turn_off.append("lighting")
+                if not keep_ac_on:
+                    types_to_turn_off.append("air_control")
+
+                if types_to_turn_off:
+                    print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}. Turning off {types_to_turn_off}.")
+                    trigger_room_devices(db, cls.room_id, "OFF", types_to_turn_off)
+                else:
+                    print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}, skipped OFF (back-to-back class).")
     finally:
         db.close()
 
@@ -222,7 +267,9 @@ def ensure_schema_migrations():
     """เพิ่มคอลัมน์ใหม่ให้ตารางเดิมบน Supabase/SQLite อัตโนมัติแบบปลอดภัย"""
     try:
         inspector = inspect(engine)
-        if "automation_rules" in inspector.get_table_names():
+        table_names = set(inspector.get_table_names())
+
+        if "automation_rules" in table_names:
             existing_cols = {col["name"] for col in inspector.get_columns("automation_rules")}
             with engine.begin() as conn:
                 if "conditions" not in existing_cols:
@@ -234,6 +281,19 @@ def ensure_schema_migrations():
                 if "cooldown_sec" not in existing_cols:
                     conn.execute(text("ALTER TABLE automation_rules ADD COLUMN cooldown_sec INTEGER DEFAULT 0"))
                     print("[DB] Migrated automation_rules: added 'cooldown_sec' column")
+
+        if "rooms" in table_names:
+            room_cols = {col["name"] for col in inspector.get_columns("rooms")}
+            if "pre_cool_minutes" not in room_cols:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(f"ALTER TABLE rooms ADD COLUMN pre_cool_minutes INTEGER DEFAULT {PRE_COOL_MINUTES}")
+                    )
+                    conn.execute(
+                        text("UPDATE rooms SET pre_cool_minutes = :val WHERE pre_cool_minutes IS NULL"),
+                        {"val": PRE_COOL_MINUTES},
+                    )
+                print(f"[DB] Migrated rooms: added 'pre_cool_minutes' column (default={PRE_COOL_MINUTES})")
     except Exception as e:
         print(f"[DB Migration Warning] {e}")
 

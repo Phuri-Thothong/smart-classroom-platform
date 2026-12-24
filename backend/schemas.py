@@ -9,6 +9,12 @@ MD5_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
 class RoomCreate(BaseModel):
     room_id: str
     room_name: str
+    pre_cool_minutes: Optional[int] = Field(default=15, ge=0, le=60)
+
+
+class RoomUpdate(BaseModel):
+    room_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    pre_cool_minutes: Optional[int] = Field(default=None, ge=0, le=60)
 
 
 # ==========================================

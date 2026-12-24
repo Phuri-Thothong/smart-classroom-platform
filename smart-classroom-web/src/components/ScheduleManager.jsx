@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Calendar, Trash2, Edit3, X, AlertCircle, Clock } from 'lucide-react';
+import { Calendar, Trash2, Edit3, X, AlertCircle, Clock, Wind, Save } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -28,6 +28,52 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
   const [activeClassMenu, setActiveClassMenu] = useState(null);
 
   const activeRoom = selectedRoom || (roomsList.length > 0 ? roomsList[0].room_id : '');
+
+  const [roomPreCoolOverrides, setRoomPreCoolOverrides] = useState({});
+  const [preCoolDraft, setPreCoolDraft] = useState({ roomId: '', value: null });
+  const [isSavingPreCool, setIsSavingPreCool] = useState(false);
+
+  const activeRoomObj = useMemo(
+    () => roomsList.find(r => r.room_id === activeRoom),
+    [roomsList, activeRoom]
+  );
+
+  const savedPreCool = roomPreCoolOverrides[activeRoom]
+    ?? (activeRoomObj?.pre_cool_minutes !== undefined && activeRoomObj?.pre_cool_minutes !== null
+      ? activeRoomObj.pre_cool_minutes
+      : 15);
+
+  const preCoolInput = preCoolDraft.roomId === activeRoom && preCoolDraft.value !== null
+    ? preCoolDraft.value
+    : String(savedPreCool);
+
+  const parsedPreCool = Number.parseInt(preCoolInput, 10);
+  const isPreCoolDirty = Number.isFinite(parsedPreCool) && parsedPreCool !== savedPreCool;
+
+  const handleSavePreCool = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !activeRoom) return;
+    const clamped = Math.max(0, Math.min(60, Number.parseInt(preCoolInput, 10) || 0));
+    setIsSavingPreCool(true);
+    try {
+      const res = await authFetch(`/rooms/${encodeURIComponent(activeRoom)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pre_cool_minutes: clamped }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Failed to update pre-cool setting');
+      }
+      setRoomPreCoolOverrides(prev => ({ ...prev, [activeRoom]: clamped }));
+      setPreCoolDraft({ roomId: '', value: null });
+      showToast(t('toast.preCoolUpdated', { room: activeRoom, min: clamped }), 'success');
+    } catch (error) {
+      showToast(t('toast.preCoolUpdateError', { error: error.message }), 'error');
+    } finally {
+      setIsSavingPreCool(false);
+    }
+  };
 
   const fetchSchedules = async () => {
     try {
@@ -303,7 +349,10 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
           <select
             value={activeRoom}
-            onChange={(e) => setSelectedRoom(e.target.value)}
+            onChange={(e) => {
+              setSelectedRoom(e.target.value);
+              setPreCoolDraft({ roomId: '', value: null });
+            }}
             className="w-full sm:w-auto text-sm border border-slate-300 rounded-md shadow-sm bg-slate-50 focus:ring focus:ring-blue-200 px-3 py-2 outline-none font-medium"
           >
             {roomsList.length === 0 && <option value="">{t('automation.noRooms')}</option>}
@@ -323,6 +372,56 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
           )}
         </div>
       </div>
+
+      {/* Room Pre-cool Bar */}
+      {activeRoom && (
+        <form
+          onSubmit={handleSavePreCool}
+          className="mb-4 sm:mb-5 px-3.5 py-2.5 rounded-lg bg-sky-50/70 border border-sky-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="p-1.5 rounded-md bg-sky-100 text-sky-600 shrink-0 mt-0.5 sm:mt-0">
+              <Wind size={15} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-slate-700">
+                {t('automation.preCoolLabel')}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                {t('automation.preCoolHint')}
+              </p>
+            </div>
+          </div>
+
+          {isAdmin ? (
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <input
+                type="number"
+                min="0"
+                max="60"
+                value={preCoolInput}
+                onChange={(e) => setPreCoolDraft({ roomId: activeRoom, value: e.target.value })}
+                className="w-20 border border-slate-300 rounded-md px-2.5 py-1.5 text-sm text-center font-semibold bg-white outline-none focus:ring-2 focus:ring-sky-200"
+              />
+              <span className="text-xs font-medium text-slate-600">{t('automation.minutesUnit')}</span>
+              <button
+                type="submit"
+                disabled={isSavingPreCool || !isPreCoolDirty}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <Save size={13} />
+                {isSavingPreCool ? t('common.saving') : t('common.save')}
+              </button>
+            </div>
+          ) : (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-sky-700 border border-sky-200 shrink-0 self-start sm:self-center">
+              {savedPreCool > 0
+                ? t('automation.preCoolReadOnly', { min: savedPreCool })
+                : t('automation.preCoolOnTime')}
+            </span>
+          )}
+        </form>
+      )}
 
       {/* Mobile Agenda View (< md) */}
       <div className="md:hidden space-y-3">
