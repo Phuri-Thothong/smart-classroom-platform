@@ -9,13 +9,15 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from database import SessionLocal
-from models import Gateway, Node, Room, Telemetry, AutomationRule, SystemLog
+from models import AutomationRule, ClassSchedule, Gateway, Node, Room, Telemetry, SystemLog
 import mqtt_shared
 
 load_dotenv()
 
 NODE_TIMEOUT_MIN_GRACE = int(os.getenv("NODE_TIMEOUT_MIN_GRACE", 45))
 AUTO_CONFIG_SYNC_COOLDOWN = int(os.getenv("AUTO_CONFIG_SYNC_COOLDOWN", 60))
+PRE_COOL_MINUTES = int(os.getenv("PRE_COOL_MINUTES", 15))
+SCHEDULE_GRACE_MINUTES = int(os.getenv("SCHEDULE_GRACE_MINUTES", 10))
 BANGKOK_TZ = timezone(timedelta(hours=7))
 
 hw_logger = logging.getLogger("HardwareGateway")
@@ -375,6 +377,63 @@ def _get_fresh_sensor_values(node_id: str, current_device_id: str, current_value
     return None
 
 
+def _is_ac_protected_by_schedule(db: Session, room_id: str) -> tuple[bool, str]:
+    """
+    ตรวจว่าแอร์ในห้องนี้อยู่ในช่วงคุ้มครองจากตารางเรียนหรือไม่:
+    1) ช่วงเปิดแอร์ล่วงหน้า + เผื่อเริ่มเรียนสาย: [start - pre_cool, min(end, start + grace))
+    2) ช่วงพักสั้นระหว่างคาบติดกัน: [prev_end, next_start) เมื่อช่องว่าง <= max(60s, pre_cool)
+    """
+    if not room_id:
+        return False, ""
+
+    now = datetime.now(BANGKOK_TZ)
+    current_day = (now.isoweekday() % 7) + 1
+    current_secs = now.hour * 3600 + now.minute * 60 + now.second
+
+    todays_classes = (
+        db.query(ClassSchedule)
+        .filter(
+            ClassSchedule.room_id == room_id,
+            ClassSchedule.day_of_week == current_day,
+        )
+        .order_by(ClassSchedule.start_time.asc())
+        .all()
+    )
+    if not todays_classes:
+        return False, ""
+
+    room = db.query(Room).filter(Room.room_id == room_id).first()
+    pre_cool_min = (
+        room.pre_cool_minutes
+        if (room and room.pre_cool_minutes is not None)
+        else PRE_COOL_MINUTES
+    )
+    pre_cool_secs = max(0, int(pre_cool_min)) * 60
+    grace_secs = max(0, int(SCHEDULE_GRACE_MINUTES)) * 60
+
+    # 1. ช่วง Pre-cool ก่อนเริ่มเรียน + เผื่อเริ่มเรียนสาย (Grace Period)
+    for cls in todays_classes:
+        start_secs = cls.start_time.hour * 3600 + cls.start_time.minute * 60 + cls.start_time.second
+        end_secs = cls.end_time.hour * 3600 + cls.end_time.minute * 60 + cls.end_time.second
+        window_start = max(0, start_secs - pre_cool_secs)
+        window_end = min(end_secs, start_secs + grace_secs)
+        if window_start <= current_secs < window_end:
+            return True, f"Pre-cool/Grace window for {cls.subject_code}"
+
+    # 2. ช่วงพักสั้นระหว่างคาบเรียนติดกัน (Back-to-Back Break)
+    short_break_limit = max(60, pre_cool_secs)
+    for idx in range(len(todays_classes) - 1):
+        prev_cls = todays_classes[idx]
+        next_cls = todays_classes[idx + 1]
+        prev_end = prev_cls.end_time.hour * 3600 + prev_cls.end_time.minute * 60 + prev_cls.end_time.second
+        next_start = next_cls.start_time.hour * 3600 + next_cls.start_time.minute * 60 + next_cls.start_time.second
+        gap_secs = next_start - prev_end
+        if 0 <= gap_secs <= short_break_limit and prev_end <= current_secs < next_start:
+            return True, f"Short break before {next_cls.subject_code}"
+
+    return False, ""
+
+
 def _evaluate_single_rule(client, rule: AutomationRule, db: Session, sensor_value_cache: dict,
                           dispatched_targets: dict, trigger_device_id: str = None, trigger_values: dict = None):
     conditions = _get_rule_conditions(rule)
@@ -475,11 +534,21 @@ def _evaluate_single_rule(client, rule: AutomationRule, db: Session, sensor_valu
         mqtt_shared.rule_condition_met_since.pop(rule.rule_id, None)
         return
 
-    # 2. ตรวจ Per-Target Cooldown (นับระยะพักรายอุปกรณ์ปลายทาง)
+    # 2. Schedule-Aware Guard: ระงับการสั่งปิดแอร์ชั่วคราวระหว่าง Pre-cool / Grace / พักเปลี่ยนคาบสั้น
+    if desired_action == "OFF" and (target_node.device_type or "").lower() == "air_control" and target_node.room_id:
+        is_protected, _ = _is_ac_protected_by_schedule(db, target_node.room_id)
+        if is_protected:
+            # คง rule_id ไว้ในคิวเพื่อให้ตัวเช็กทุก 10 วินาทีกลับมาสั่งปิดทันทีหลังพ้นช่วงคุ้มครอง (เช่น กรณียกคลาส)
+            mqtt_shared.rule_condition_met_since.setdefault(rule.rule_id, now_ts)
+            return
+
+    # 3. ตรวจ Per-Target Cooldown (นับระยะพักรายอุปกรณ์ปลายทาง)
     cooldown_sec = int(rule.cooldown_sec or 0)
     if cooldown_sec > 0:
         last_trig = mqtt_shared.target_last_triggered.get(rule.target_node_id, 0)
         if (now_ts - last_trig) < cooldown_sec:
+            # คง rule_id ไว้ในคิวเพื่อให้สั่งงานต่ออัตโนมัติทันทีที่ครบ Cooldown หากเงื่อนไขยังเป็นจริงอยู่
+            mqtt_shared.rule_condition_met_since.setdefault(rule.rule_id, now_ts)
             return
 
     client.publish(

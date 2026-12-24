@@ -144,6 +144,80 @@ def monitor_node_health():
         db.close()
 
 
+def _is_room_currently_occupied(db: Session, room_id: str) -> bool:
+    """
+    ตรวจว่าห้องเรียนยังมีคนอยู่หรือไม่จากเซนเซอร์ occupancy / multi_sensor ที่ออนไลน์และข้อมูลยังสดใหม่
+    (ใช้ป้องกันไม่ให้ตารางเรียนสั่งตัดไฟ/แอร์ตอนจบคาบขณะอาจารย์ยังสอนเกินเวลา)
+    """
+    sensors = (
+        db.query(Node)
+        .filter(
+            Node.room_id == room_id,
+            Node.status == "approved",
+            func.lower(Node.device_type).in_(["occupancy", "multi_sensor"]),
+        )
+        .all()
+    )
+    if not sensors:
+        return False
+
+    for sensor in sensors:
+        if not sensor.gateway_id or mqtt_shared.gateway_statuses.get(sensor.gateway_id, "offline") != "online":
+            continue
+
+        caps = mqtt_shared.parse_capabilities(sensor.capabilities)
+        default_tel = mqtt_shared.get_default_telemetry_interval(sensor.device_type)
+        tel_interval = caps.get("telemetry_interval", default_tel)
+        timeout_threshold = max(NODE_TIMEOUT_MIN_GRACE, tel_interval * 3)
+
+        is_fresh = False
+        tel_data = None
+        last_seen = mqtt_shared.node_last_seen.get(sensor.node_id)
+
+        if last_seen:
+            if abs((datetime.utcnow() - last_seen).total_seconds()) <= timeout_threshold:
+                is_fresh = True
+                tel_data = mqtt_shared.node_last_telemetry.get(sensor.node_id)
+        else:
+            latest_tel = (
+                db.query(Telemetry)
+                .filter(Telemetry.node_id == sensor.node_id)
+                .order_by(Telemetry.telemetry_id.desc())
+                .first()
+            )
+            if latest_tel and latest_tel.timestamp:
+                try:
+                    ts = latest_tel.timestamp
+                    tel_time = datetime.fromisoformat(ts.replace("Z", "+00:00")) if isinstance(ts, str) else ts
+                    if tel_time.tzinfo is not None:
+                        tel_time = tel_time.astimezone(timezone.utc).replace(tzinfo=None)
+                    diff_utc = abs((datetime.utcnow() - tel_time).total_seconds())
+                    diff_local = abs((datetime.now() - tel_time).total_seconds())
+                    if min(diff_utc, diff_local) <= timeout_threshold:
+                        is_fresh = True
+                        tel_data = latest_tel.data
+                except Exception:
+                    pass
+
+        if not is_fresh or not tel_data:
+            continue
+
+        if isinstance(tel_data, str):
+            try:
+                tel_data = json.loads(tel_data)
+            except Exception:
+                continue
+
+        if not isinstance(tel_data, dict):
+            continue
+
+        raw_occ = tel_data.get("occupancy", tel_data.get("presence"))
+        if raw_occ is True or raw_occ == 1 or str(raw_occ).strip().lower() in ("true", "1", "yes", "on"):
+            return True
+
+    return False
+
+
 def check_schedules_and_trigger():
     db = SessionLocal()
     try:
@@ -183,7 +257,7 @@ def check_schedules_and_trigger():
                 print(f"[Scheduler] Class Started: {cls.subject_code} in {cls.room_id}")
                 trigger_room_devices(db, cls.room_id, "ON", ["lighting"])
 
-            # 3. จบคาบเรียน -> ตรวจว่ามีคาบต่อทันทีหรือไม่ก่อนสั่งปิดไฟ/แอร์
+            # 3. จบคาบเรียน -> ตรวจคาบต่อติดกัน และตรวจว่ายังมีคนอยู่ในห้องหรือไม่ก่อนสั่งปิดไฟ/แอร์
             if end_secs <= current_secs < end_secs + 60:
                 same_room_list = classes_by_room.get(cls.room_id, [])
                 keep_lighting_on = False
@@ -209,8 +283,23 @@ def check_schedules_and_trigger():
                     types_to_turn_off.append("air_control")
 
                 if types_to_turn_off:
-                    print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}. Turning off {types_to_turn_off}.")
-                    trigger_room_devices(db, cls.room_id, "OFF", types_to_turn_off)
+                    if _is_room_currently_occupied(db, cls.room_id):
+                        print(
+                            f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}, "
+                            f"skipped OFF for {types_to_turn_off} (occupancy still detected)."
+                        )
+                        db.add(SystemLog(
+                            source="SCHEDULE",
+                            log_type="INFO",
+                            message=(
+                                f"Class '{cls.subject_code}' ended in {cls.room_id}, "
+                                f"kept devices ON because occupancy is still detected"
+                            ),
+                        ))
+                        db.commit()
+                    else:
+                        print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}. Turning off {types_to_turn_off}.")
+                        trigger_room_devices(db, cls.room_id, "OFF", types_to_turn_off)
                 else:
                     print(f"[Scheduler] Class Ended: {cls.subject_code} in {cls.room_id}, skipped OFF (back-to-back class).")
     finally:
