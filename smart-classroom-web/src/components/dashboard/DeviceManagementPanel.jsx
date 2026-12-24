@@ -1,6 +1,6 @@
 import {
   Lightbulb, Wind, CheckCircle, Activity, Filter, Plus, UserCheck,
-  Trash2, Settings, Edit3, Thermometer, X, RotateCcw, RotateCw, ShieldAlert,
+  Trash2, Settings, Edit3, Thermometer, X, Eraser, RotateCw, ShieldAlert,
   Clock, Upload, RefreshCw
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -264,7 +264,7 @@ export default function DeviceManagementPanel({
                             <>
                               <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors" title={t('dashboard.settings')}><Settings size={16} /></button>
                               <button type="button" onClick={() => onFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors ${isOffline ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-slate-500 bg-slate-50 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
-                                <RotateCcw size={16} />
+                                <Eraser size={16} />
                               </button>
                               <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-500 bg-slate-50 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors" title={t('dashboard.softDelete')}><Trash2 size={16} /></button>
                             </>
@@ -468,7 +468,7 @@ export default function DeviceManagementPanel({
                                 <>
                                   <button type="button" onClick={() => onOpenDeviceSetup(device)} className="p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 rounded-md transition-colors shrink-0" title={t('dashboard.settings')}><Settings size={15} /></button>
                                   <button type="button" onClick={() => onFactoryReset(device.node_id)} disabled={isOffline} className={`p-1.5 rounded-md transition-colors shrink-0 ${isOffline ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:bg-orange-50 hover:text-orange-600'}`} title={t('dashboard.factoryReset')}>
-                                    <RotateCcw size={15} />
+                                    <Eraser size={15} />
                                   </button>
                                   <button type="button" onClick={() => onDeleteDevice(device.node_id)} className="p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-md transition-colors shrink-0" title={t('dashboard.softDelete')}><Trash2 size={15} /></button>
                                 </>
