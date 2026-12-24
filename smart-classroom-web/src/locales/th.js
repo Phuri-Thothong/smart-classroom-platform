@@ -296,6 +296,10 @@ export default {
     actionCol: 'การทำงาน',
     adminRequiredRule: 'ต้องใช้สิทธิ์ Admin เพื่อเปิด/ปิดกฎ',
     confirmDeleteRule: 'ต้องการลบกฎอัตโนมัตินี้ใช่หรือไม่?',
+    durationSec: 'หน่วงเงื่อนไขต่อเนื่อง (วินาที)',
+    cooldownSec: 'ระยะพักอุปกรณ์ (วินาที)',
+    durationBadge: 'หน่วง {{sec}} วิ',
+    cooldownBadge: 'พัก {{sec}} วิ',
   },
   users: {
     title: 'จัดการผู้ใช้งาน',

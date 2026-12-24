@@ -5,6 +5,7 @@ from database import get_db
 from models import AutomationRule, ClassSchedule, User
 from schemas import RuleCreate, ScheduleCreate
 from auth import get_current_user, require_admin
+import mqtt_shared
 
 router = APIRouter(prefix="", tags=["Automation"])
 
@@ -39,6 +40,8 @@ def _serialize_rule(rule: AutomationRule) -> dict:
         "conditions": _normalize_rule_conditions(rule),
         "target_node_id": rule.target_node_id,
         "action": rule.action,
+        "duration_sec": rule.duration_sec or 0,
+        "cooldown_sec": rule.cooldown_sec or 0,
         "is_active": rule.is_active,
     }
 
@@ -61,6 +64,8 @@ def create_rule(rule: RuleCreate, db: Session = Depends(get_db), _: User = Depen
         conditions=conditions_payload,
         target_node_id=rule.target_node_id,
         action=rule.action,
+        duration_sec=rule.duration_sec,
+        cooldown_sec=rule.cooldown_sec,
     )
     db.add(db_rule)
     db.commit()
@@ -72,6 +77,7 @@ def create_rule(rule: RuleCreate, db: Session = Depends(get_db), _: User = Depen
 def delete_rule(rule_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
     db.query(AutomationRule).filter(AutomationRule.rule_id == rule_id).delete()
     db.commit()
+    mqtt_shared.rule_condition_met_since.pop(rule_id, None)
     return {"status": "success"}
 
 
@@ -83,6 +89,8 @@ def toggle_rule(rule_id: int, db: Session = Depends(get_db), _: User = Depends(r
     rule.is_active = not rule.is_active
     db.commit()
     db.refresh(rule)
+    if not rule.is_active:
+        mqtt_shared.rule_condition_met_since.pop(rule_id, None)
     return _serialize_rule(rule)
 
 

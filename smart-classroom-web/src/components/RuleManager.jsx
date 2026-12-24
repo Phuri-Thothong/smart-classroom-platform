@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Settings, Trash2, Power, Plus, Activity, X } from 'lucide-react';
+import { Settings, Trash2, Power, Plus, Activity, X, Clock } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -57,11 +57,13 @@ export default function RuleManager({ devices }) {
   const [rules, setRules] = useState([]);
   const [isAdding, setIsAdding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [formData, setFormData] = useState({
+    const [formData, setFormData] = useState({
     name: '',
     conditions: [createEmptyCondition()],
     target_node_id: '',
     action: 'ON',
+    duration_sec: 0,
+    cooldown_sec: 0,
   });
 
   const fetchRules = async () => {
@@ -305,6 +307,8 @@ export default function RuleManager({ devices }) {
       conditions: normalizedConditions,
       target_node_id: formData.target_node_id,
       action: formData.action,
+      duration_sec: Math.max(0, parseInt(formData.duration_sec, 10) || 0),
+      cooldown_sec: Math.max(0, parseInt(formData.cooldown_sec, 10) || 0),
     };
 
     try {
@@ -326,6 +330,8 @@ export default function RuleManager({ devices }) {
         conditions: [createEmptyCondition()],
         target_node_id: '',
         action: 'ON',
+        duration_sec: 0,
+        cooldown_sec: 0,
       });
       fetchRules();
       showToast(t('toast.ruleCreated'), "success");
@@ -366,8 +372,8 @@ export default function RuleManager({ devices }) {
             {t('automation.newRule')}
           </h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 sm:gap-4">
+            <div className="md:col-span-2">
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.ruleName')}</label>
               <input
                 type="text"
@@ -376,6 +382,30 @@ export default function RuleManager({ devices }) {
                 className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-emerald-200"
                 value={formData.name}
                 onChange={e => setFormData({ ...formData, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.durationSec')}</label>
+              <input
+                type="number"
+                min="0"
+                max="3600"
+                placeholder="0"
+                className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-emerald-200"
+                value={formData.duration_sec}
+                onChange={e => setFormData({ ...formData, duration_sec: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.cooldownSec')}</label>
+              <input
+                type="number"
+                min="0"
+                max="3600"
+                placeholder="0"
+                className="w-full border border-slate-300 rounded-md text-sm p-2 bg-white outline-none focus:ring-2 focus:ring-emerald-200"
+                value={formData.cooldown_sec}
+                onChange={e => setFormData({ ...formData, cooldown_sec: e.target.value })}
               />
             </div>
           </div>
@@ -576,7 +606,25 @@ export default function RuleManager({ devices }) {
             return (
               <div key={`m-rule-${rule.rule_id}`} className="border border-slate-200 rounded-lg p-3.5 space-y-2.5 bg-white">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="font-semibold text-sm text-slate-800 wrap-break-words">{rule.name}</p>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-slate-800 wrap-break-words">{rule.name}</p>
+                    {(rule.duration_sec > 0 || rule.cooldown_sec > 0) && (
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {rule.duration_sec > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                            <Clock size={10} />
+                            {t('automation.durationBadge', { sec: rule.duration_sec })}
+                          </span>
+                        )}
+                        {rule.cooldown_sec > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                            <Clock size={10} />
+                            {t('automation.cooldownBadge', { sec: rule.cooldown_sec })}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -659,7 +707,25 @@ export default function RuleManager({ devices }) {
                         <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-md transform transition-transform duration-300 ${rule.is_active ? 'translate-x-5' : 'translate-x-1'}`}></div>
                       </button>
                     </td>
-                    <td className="p-4 align-top font-medium text-slate-800">{rule.name}</td>
+                    <td className="p-4 align-top font-medium text-slate-800">
+                      <div>{rule.name}</div>
+                      {(rule.duration_sec > 0 || rule.cooldown_sec > 0) && (
+                        <div className="flex flex-wrap gap-1.5 mt-1">
+                          {rule.duration_sec > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                              <Clock size={10} />
+                              {t('automation.durationBadge', { sec: rule.duration_sec })}
+                            </span>
+                          )}
+                          {rule.cooldown_sec > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                              <Clock size={10} />
+                              {t('automation.cooldownBadge', { sec: rule.cooldown_sec })}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="p-4 align-top text-sm text-slate-600">
                       <div className="space-y-1.5">
                         {condList.map((cond, idx) => (

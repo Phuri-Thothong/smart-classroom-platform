@@ -65,6 +65,8 @@ class AutomationRule(Base):
     conditions = Column(JSON, nullable=True)  # List[{sensor_node_id, sensor_key, condition_operator, condition_value}]
     target_node_id = Column(String)
     action = Column(String)
+    duration_sec = Column(Integer, default=0)
+    cooldown_sec = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
 
 

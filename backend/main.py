@@ -17,7 +17,8 @@ from database import engine, Base, SessionLocal, get_db
 from models import Gateway, Node, Room, Telemetry, AutomationRule, ClassSchedule, SystemLog, User, FirmwareRelease
 from auth import hash_password, get_current_user
 import mqtt_shared
-from mqtt_service import start_mqtt
+import time
+from mqtt_service import start_mqtt, check_pending_duration_rules
 
 # --- Import Routers ---
 from routers import rooms, devices, gateways, automation, auth as auth_router, firmware
@@ -60,6 +61,7 @@ def trigger_room_devices(db: Session, room_id: str, action: str, device_type_fil
         payload = {"type": "command", "payload": {"device_id": dev.node_id, "action": action}}
         if mqtt_shared.mqtt_client:
             mqtt_shared.mqtt_client.publish(mqtt_shared.MQTT_COMMAND_TOPIC.format(dev.node_id), json.dumps(payload))
+            mqtt_shared.target_last_triggered[dev.node_id] = time.time()
             print(f"[Scheduler] Published {action} to {dev.node_id} ({dev.device_type}) in {room_id}")
 
             db.add(SystemLog(
@@ -222,10 +224,16 @@ def ensure_schema_migrations():
         inspector = inspect(engine)
         if "automation_rules" in inspector.get_table_names():
             existing_cols = {col["name"] for col in inspector.get_columns("automation_rules")}
-            if "conditions" not in existing_cols:
-                with engine.begin() as conn:
+            with engine.begin() as conn:
+                if "conditions" not in existing_cols:
                     conn.execute(text("ALTER TABLE automation_rules ADD COLUMN conditions JSON"))
-                print("[DB] Migrated automation_rules: added 'conditions' JSON column")
+                    print("[DB] Migrated automation_rules: added 'conditions' JSON column")
+                if "duration_sec" not in existing_cols:
+                    conn.execute(text("ALTER TABLE automation_rules ADD COLUMN duration_sec INTEGER DEFAULT 0"))
+                    print("[DB] Migrated automation_rules: added 'duration_sec' column")
+                if "cooldown_sec" not in existing_cols:
+                    conn.execute(text("ALTER TABLE automation_rules ADD COLUMN cooldown_sec INTEGER DEFAULT 0"))
+                    print("[DB] Migrated automation_rules: added 'cooldown_sec' column")
     except Exception as e:
         print(f"[DB Migration Warning] {e}")
 
@@ -240,6 +248,7 @@ async def lifespan(app: FastAPI):
     scheduler = BackgroundScheduler()
     scheduler.add_job(check_schedules_and_trigger, "cron", minute="*")
     scheduler.add_job(monitor_node_health, "interval", seconds=NODE_MONITOR_INTERVAL)
+    scheduler.add_job(check_pending_duration_rules, "interval", seconds=10)
     scheduler.start()
     yield
     scheduler.shutdown()

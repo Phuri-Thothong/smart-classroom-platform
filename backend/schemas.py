@@ -159,6 +159,8 @@ class RuleCreate(BaseModel):
     conditions: Optional[List[RuleCondition]] = None
     target_node_id: str = Field(..., min_length=1, max_length=100)
     action: Literal["ON", "OFF"]
+    duration_sec: int = Field(default=0, ge=0, le=3600)
+    cooldown_sec: int = Field(default=0, ge=0, le=3600)
 
     @field_validator("name", "target_node_id")
     @classmethod

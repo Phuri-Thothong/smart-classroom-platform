@@ -296,6 +296,10 @@ export default {
     actionCol: 'Action',
     adminRequiredRule: 'Admin access required to toggle rules',
     confirmDeleteRule: 'Delete this automation rule?',
+    durationSec: 'Hold Duration (sec)',
+    cooldownSec: 'Target Cooldown (sec)',
+    durationBadge: 'Hold {{sec}}s',
+    cooldownBadge: 'Cooldown {{sec}}s',
   },
   users: {
     title: 'User Management',

@@ -375,6 +375,130 @@ def _get_fresh_sensor_values(node_id: str, current_device_id: str, current_value
     return None
 
 
+def _evaluate_single_rule(client, rule: AutomationRule, db: Session, sensor_value_cache: dict,
+                          dispatched_targets: dict, trigger_device_id: str = None, trigger_values: dict = None):
+    conditions = _get_rule_conditions(rule)
+    if not conditions:
+        return
+
+    now_ts = time.time()
+    all_matched = True
+    for cond in conditions:
+        c_node_id = cond.get("sensor_node_id")
+        c_key = cond.get("sensor_key")
+        c_op = cond.get("condition_operator")
+        c_val = cond.get("condition_value")
+        if not (c_node_id and c_key and c_op):
+            all_matched = False
+            break
+
+        cond_values = _get_fresh_sensor_values(c_node_id, trigger_device_id, trigger_values, db, sensor_value_cache)
+        if not isinstance(cond_values, dict) or c_key not in cond_values:
+            all_matched = False
+            break
+
+        if not _check_single_condition(cond_values[c_key], c_op, c_val):
+            all_matched = False
+            break
+
+    if not all_matched:
+        mqtt_shared.rule_condition_met_since.pop(rule.rule_id, None)
+        return
+
+    # 1. ตรวจ Duration Hold (เงื่อนไขต้องเป็นจริงต่อเนื่องครบเวลา)
+    duration_sec = int(rule.duration_sec or 0)
+    if duration_sec > 0:
+        met_since = mqtt_shared.rule_condition_met_since.get(rule.rule_id)
+        if met_since is None:
+            mqtt_shared.rule_condition_met_since[rule.rule_id] = now_ts
+            return
+        if (now_ts - met_since) < duration_sec:
+            return
+
+    target_node = db.query(Node).filter(Node.node_id == rule.target_node_id).first()
+    if not target_node or target_node.status == "pending":
+        return
+
+    t_caps = mqtt_shared.parse_capabilities(target_node.capabilities)
+    t_default_tel = mqtt_shared.get_default_telemetry_interval(target_node.device_type)
+    t_tel_interval = t_caps.get("telemetry_interval", t_default_tel)
+    t_timeout = max(NODE_TIMEOUT_MIN_GRACE, t_tel_interval * 3)
+
+    is_target_online = False
+    latest_tel = None
+
+    target_last_seen = mqtt_shared.node_last_seen.get(rule.target_node_id)
+    if target_last_seen:
+        if abs((datetime.utcnow() - target_last_seen).total_seconds()) <= t_timeout:
+            is_target_online = True
+    else:
+        latest_tel = (
+            db.query(Telemetry)
+            .filter(Telemetry.node_id == rule.target_node_id)
+            .order_by(Telemetry.telemetry_id.desc())
+            .first()
+        )
+        if latest_tel and _is_timestamp_fresh(latest_tel.timestamp, t_timeout):
+            is_target_online = True
+
+    gw_status = mqtt_shared.gateway_statuses.get(target_node.gateway_id, "offline")
+    if gw_status != "online":
+        is_target_online = False
+
+    if not is_target_online:
+        return
+
+    target_current_state = dispatched_targets.get(rule.target_node_id)
+    if target_current_state is None:
+        target_current_state = mqtt_shared.node_last_states.get(rule.target_node_id)
+    if target_current_state is None:
+        if latest_tel is None:
+            latest_tel = (
+                db.query(Telemetry)
+                .filter(Telemetry.node_id == rule.target_node_id)
+                .order_by(Telemetry.telemetry_id.desc())
+                .first()
+            )
+        target_current_state = "OFF"
+        if latest_tel and latest_tel.data:
+            t_data = latest_tel.data
+            if isinstance(t_data, str):
+                try:
+                    t_data = json.loads(t_data)
+                except Exception:
+                    t_data = {}
+            if isinstance(t_data, dict):
+                target_current_state = t_data.get("status", "OFF")
+
+    desired_action = str(rule.action).upper()
+    if str(target_current_state).upper() == desired_action:
+        mqtt_shared.rule_condition_met_since.pop(rule.rule_id, None)
+        return
+
+    # 2. ตรวจ Per-Target Cooldown (นับระยะพักรายอุปกรณ์ปลายทาง)
+    cooldown_sec = int(rule.cooldown_sec or 0)
+    if cooldown_sec > 0:
+        last_trig = mqtt_shared.target_last_triggered.get(rule.target_node_id, 0)
+        if (now_ts - last_trig) < cooldown_sec:
+            return
+
+    client.publish(
+        mqtt_shared.MQTT_COMMAND_TOPIC.format(rule.target_node_id),
+        json.dumps({"type": "command", "payload": {"device_id": rule.target_node_id, "action": desired_action}}),
+    )
+    dispatched_targets[rule.target_node_id] = desired_action
+    mqtt_shared.target_last_triggered[rule.target_node_id] = now_ts
+    mqtt_shared.rule_condition_met_since.pop(rule.rule_id, None)
+
+    print(f"[Rule Engine] Triggered ({len(conditions)} cond): {rule.name} -> {rule.target_node_id} ({desired_action})")
+    db.add(SystemLog(
+        source="RULE",
+        log_type="ACTION",
+        message=f"Rule '{rule.name}' turned {desired_action} {rule.target_node_id}",
+    ))
+    db.commit()
+
+
 def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
     if not isinstance(sensor_values, dict):
         return
@@ -390,103 +514,32 @@ def _evaluate_rules(client, device_id: str, sensor_values: dict, db: Session):
         conditions = _get_rule_conditions(rule)
         if not conditions:
             continue
-
-        # ประเมินเฉพาะกฎที่มีโหนดที่เพิ่งส่งข้อมูลเข้ามาเป็นหนึ่งในเงื่อนไข
         if not any(c.get("sensor_node_id") == device_id for c in conditions):
             continue
+        _evaluate_single_rule(client, rule, db, sensor_value_cache, dispatched_targets, device_id, sensor_values)
 
-        # ตรวจเงื่อนไขทุกข้อแบบ AND (ต้องเป็นจริงครบทุกข้อ)
-        all_matched = True
-        for cond in conditions:
-            c_node_id = cond.get("sensor_node_id")
-            c_key = cond.get("sensor_key")
-            c_op = cond.get("condition_operator")
-            c_val = cond.get("condition_value")
-            if not (c_node_id and c_key and c_op):
-                all_matched = False
-                break
 
-            cond_values = _get_fresh_sensor_values(c_node_id, device_id, sensor_values, db, sensor_value_cache)
-            if not isinstance(cond_values, dict) or c_key not in cond_values:
-                all_matched = False
-                break
+def check_pending_duration_rules():
+    """รันโดย APScheduler ทุก 10 วินาที เพื่อสั่งงานกฎที่ครบเวลา Duration Hold แล้ว"""
+    if not mqtt_shared.mqtt_client or not mqtt_shared.rule_condition_met_since:
+        return
 
-            if not _check_single_condition(cond_values[c_key], c_op, c_val):
-                all_matched = False
-                break
+    pending_ids = list(mqtt_shared.rule_condition_met_since.keys())
+    db = SessionLocal()
+    try:
+        rules = db.query(AutomationRule).filter(
+            AutomationRule.is_active == True,
+            AutomationRule.rule_id.in_(pending_ids),
+        ).order_by(AutomationRule.rule_id.asc()).all()
 
-        if not all_matched:
-            continue
-
-        target_node = db.query(Node).filter(Node.node_id == rule.target_node_id).first()
-        if not target_node or target_node.status == "pending":
-            continue
-
-        t_caps = mqtt_shared.parse_capabilities(target_node.capabilities)
-        t_default_tel = mqtt_shared.get_default_telemetry_interval(target_node.device_type)
-        t_tel_interval = t_caps.get("telemetry_interval", t_default_tel)
-        t_timeout = max(NODE_TIMEOUT_MIN_GRACE, t_tel_interval * 3)
-
-        is_target_online = False
-        latest_tel = None
-
-        target_last_seen = mqtt_shared.node_last_seen.get(rule.target_node_id)
-        if target_last_seen:
-            if abs((datetime.utcnow() - target_last_seen).total_seconds()) <= t_timeout:
-                is_target_online = True
-        else:
-            latest_tel = (
-                db.query(Telemetry)
-                .filter(Telemetry.node_id == rule.target_node_id)
-                .order_by(Telemetry.telemetry_id.desc())
-                .first()
-            )
-            if latest_tel and _is_timestamp_fresh(latest_tel.timestamp, t_timeout):
-                is_target_online = True
-
-        gw_status = mqtt_shared.gateway_statuses.get(target_node.gateway_id, "offline")
-        if gw_status != "online":
-            is_target_online = False
-
-        if not is_target_online:
-            continue
-
-        target_current_state = dispatched_targets.get(rule.target_node_id)
-        if target_current_state is None:
-            target_current_state = mqtt_shared.node_last_states.get(rule.target_node_id)
-        if target_current_state is None:
-            if latest_tel is None:
-                latest_tel = (
-                    db.query(Telemetry)
-                    .filter(Telemetry.node_id == rule.target_node_id)
-                    .order_by(Telemetry.telemetry_id.desc())
-                    .first()
-                )
-            target_current_state = "OFF"
-            if latest_tel and latest_tel.data:
-                t_data = latest_tel.data
-                if isinstance(t_data, str):
-                    try:
-                        t_data = json.loads(t_data)
-                    except Exception:
-                        t_data = {}
-                if isinstance(t_data, dict):
-                    target_current_state = t_data.get("status", "OFF")
-
-        desired_action = str(rule.action).upper()
-        if str(target_current_state).upper() != desired_action:
-            client.publish(
-                mqtt_shared.MQTT_COMMAND_TOPIC.format(rule.target_node_id),
-                json.dumps({"type": "command", "payload": {"device_id": rule.target_node_id, "action": desired_action}}),
-            )
-            dispatched_targets[rule.target_node_id] = desired_action
-            print(f"[Rule Engine] Triggered ({len(conditions)} cond): {device_id} -> {rule.target_node_id} ({desired_action})")
-            db.add(SystemLog(
-                source="RULE",
-                log_type="ACTION",
-                message=f"Rule '{rule.name}' turned {desired_action} {rule.target_node_id}",
-            ))
-            db.commit()
+        sensor_value_cache = {}
+        dispatched_targets = {}
+        for rule in rules:
+            _evaluate_single_rule(mqtt_shared.mqtt_client, rule, db, sensor_value_cache, dispatched_targets)
+    except Exception as e:
+        print(f"[Duration Rule Check Error] {e}")
+    finally:
+        db.close()
 
 
 def _handle_telemetry(client, data: dict, db: Session):

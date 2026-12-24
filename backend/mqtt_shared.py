@@ -27,6 +27,10 @@ node_last_states = {}
 # เก็บค่าเซนเซอร์ล่าสุดของแต่ละโหนดใน RAM สำหรับแสดงบน KPI Summary Cards
 node_last_telemetry = {}
 # เก็บสถานะความคืบหน้า OTA แบบ Real-time ใน RAM (key = "gateway:<id>" | "node:<id>")
+target_last_triggered = {}     
+# {target_node_id: unix_timestamp} สำหรับ Per-Target Cooldown
+rule_condition_met_since = {}  
+# {rule_id: unix_timestamp} สำหรับ Duration Hold
 ota_jobs = {}
 mqtt_client = None
 
