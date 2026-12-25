@@ -401,6 +401,15 @@ def ensure_schema_migrations():
                     conn.execute(text("ALTER TABLE rooms ADD COLUMN schedule_enabled BOOLEAN DEFAULT TRUE"))
                     conn.execute(text("UPDATE rooms SET schedule_enabled = TRUE WHERE schedule_enabled IS NULL"))
                     print("[DB] Migrated rooms: added 'schedule_enabled' column")
+        if "holidays" in table_names:
+            holiday_cols = {col["name"] for col in inspector.get_columns("holidays")}
+            with engine.begin() as conn:
+                if "name_th" not in holiday_cols:
+                    conn.execute(text("ALTER TABLE holidays ADD COLUMN name_th VARCHAR"))
+                    print("[DB] Migrated holidays: added 'name_th' column")
+                if "name_en" not in holiday_cols:
+                    conn.execute(text("ALTER TABLE holidays ADD COLUMN name_en VARCHAR"))
+                    print("[DB] Migrated holidays: added 'name_en' column")
     except Exception as e:
         print(f"[DB Migration Warning] {e}")
 

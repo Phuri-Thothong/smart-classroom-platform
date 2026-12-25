@@ -17,6 +17,8 @@ class Holiday(Base):
     start_date = Column(Date, nullable=False, index=True)
     end_date = Column(Date, nullable=False, index=True)
     name = Column(String, nullable=False)
+    name_th = Column(String, nullable=True)
+    name_en = Column(String, nullable=True)
     room_id = Column(String, ForeignKey("rooms.room_id", ondelete="CASCADE"), nullable=True)  # NULL = ทุกห้อง
 
 class Gateway(Base):

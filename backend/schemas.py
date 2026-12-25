@@ -22,6 +22,8 @@ class HolidayCreate(BaseModel):
     start_date: date
     end_date: date
     name: str = Field(..., min_length=1, max_length=150)
+    name_th: Optional[str] = Field(default=None, max_length=150)
+    name_en: Optional[str] = Field(default=None, max_length=150)
     room_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("name")
@@ -38,6 +40,10 @@ class HolidayCreate(BaseModel):
             raise ValueError("End date must be on or after start date")
         if self.room_id is not None:
             self.room_id = self.room_id.strip() or None
+        if self.name_th is not None:
+            self.name_th = self.name_th.strip() or None
+        if self.name_en is not None:
+            self.name_en = self.name_en.strip() or None
         return self
     
 

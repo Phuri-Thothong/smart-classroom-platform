@@ -184,6 +184,8 @@ def create_holiday(payload: HolidayCreate, db: Session = Depends(get_db), admin:
         start_date=payload.start_date,
         end_date=payload.end_date,
         name=payload.name,
+        name_th=payload.name_th,
+        name_en=payload.name_en,
         room_id=payload.room_id,
     )
     db.add(row)
@@ -223,28 +225,60 @@ def sync_thai_holidays(
     if target_year < 2020 or target_year > 2100:
         raise HTTPException(status_code=400, detail="Invalid year")
 
-    th_holidays = py_holidays.country_holidays("TH", years=target_year)
-    existing = db.query(Holiday).filter(Holiday.room_id.is_(None)).all()
-    existing_keys = {(h.start_date, h.end_date) for h in existing}
+    th_en = py_holidays.country_holidays("TH", years=target_year, language="en_US")
+    try:
+        th_th = py_holidays.country_holidays("TH", years=target_year, language="th")
+    except Exception:
+        th_th = th_en
+
+    existing_rows = db.query(Holiday).filter(Holiday.room_id.is_(None)).all()
+    existing_map = {(h.start_date, h.end_date): h for h in existing_rows}
 
     added_count = 0
-    for h_date, h_name in sorted(th_holidays.items()):
-        if (h_date, h_date) in existing_keys:
+    updated_count = 0
+    for h_date in sorted(th_en.keys()):
+        en_name = str(th_en.get(h_date) or "").strip()
+        th_name = str(th_th.get(h_date) or en_name).strip()
+        key = (h_date, h_date)
+
+        if key in existing_map:
+            existing_row = existing_map[key]
+            changed = False
+            if not existing_row.name_en and en_name:
+                existing_row.name_en = en_name
+                changed = True
+            if not existing_row.name_th and th_name:
+                existing_row.name_th = th_name
+                changed = True
+            if changed:
+                updated_count += 1
             continue
-        db.add(Holiday(
+
+        new_row = Holiday(
             start_date=h_date,
             end_date=h_date,
-            name=str(h_name),
+            name=th_name or en_name,
+            name_th=th_name or None,
+            name_en=en_name or None,
             room_id=None,
-        ))
-        existing_keys.add((h_date, h_date))
+        )
+        db.add(new_row)
+        existing_map[key] = new_row
         added_count += 1
 
-    if added_count > 0:
+    if added_count > 0 or updated_count > 0:
         db.add(SystemLog(
             source="MANUAL",
             log_type="INFO",
-            message=f"Admin '{admin.username}' synced {added_count} Thailand public holidays for {target_year}",
+            message=(
+                f"Admin '{admin.username}' synced Thailand public holidays for {target_year} "
+                f"(added: {added_count}, updated: {updated_count})"
+            ),
         ))
     db.commit()
-    return {"status": "success", "year": target_year, "added": added_count}
+    return {
+        "status": "success",
+        "year": target_year,
+        "added": added_count,
+        "updated": updated_count,
+    }
