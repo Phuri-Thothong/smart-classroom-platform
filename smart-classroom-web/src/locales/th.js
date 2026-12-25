@@ -15,6 +15,7 @@ export default {
     status: 'สถานะ',
     room: 'ห้อง',
     allRooms: 'ทุกห้องเรียน',
+    add: 'เพิ่ม'
   },
   nav: {
     dashboard: 'แดชบอร์ด',

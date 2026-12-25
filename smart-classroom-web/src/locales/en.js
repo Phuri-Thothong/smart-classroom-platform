@@ -15,6 +15,7 @@ export default {
     status: 'Status',
     room: 'Room',
     allRooms: 'All Rooms',
+    add: 'Add',
   },
   nav: {
     dashboard: 'Dashboard',
