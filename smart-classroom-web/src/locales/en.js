@@ -334,6 +334,10 @@ export default {
     legendHoliday: 'Holiday',
     legendSelected: 'Selected',
     syncYearCount: '{{count}} in {{year}}',
+    repeatLabel: 'Repeat',
+    repeatNone: "Don't repeat",
+    repeatYearly: 'Every year',
+    yearlyBadge: 'Yearly',
   },
   users: {
     title: 'User Management',

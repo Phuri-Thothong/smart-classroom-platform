@@ -334,6 +334,10 @@ export default {
     legendHoliday: 'วันหยุด',
     legendSelected: 'ช่วงที่เลือก',
     syncYearCount: '{{count}} รายการในปี {{year}}',
+    repeatLabel: 'การทำซ้ำ',
+    repeatNone: 'ไม่ซ้ำ',
+    repeatYearly: 'ซ้ำทุกปี',
+    yearlyBadge: 'ทุกปี',
   },
   users: {
     title: 'จัดการผู้ใช้งาน',

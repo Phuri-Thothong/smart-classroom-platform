@@ -10,6 +10,7 @@ import {
   CalendarDays,
   List,
   Plus,
+  Repeat,
 } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -55,12 +56,22 @@ function getHolidayLabel(holiday, lang) {
   return holiday.name_en || holiday.name || holiday.name_th || '';
 }
 
-function formatDateRange(startStr, endStr, lang) {
+function formatDateRange(startStr, endStr, lang, isRecurring = false) {
   const s = parseYmd(startStr);
   const e = parseYmd(endStr || startStr);
   if (!s || !e) return startStr || '';
 
   const monthsShort = lang === 'th' ? MONTHS_SHORT_TH : MONTHS_SHORT_EN;
+  if (isRecurring) {
+    if (startStr === endStr || !endStr) {
+      return `${s.day} ${monthsShort[s.month]}`;
+    }
+    if (s.month === e.month) {
+      return `${s.day}–${e.day} ${monthsShort[s.month]}`;
+    }
+    return `${s.day} ${monthsShort[s.month]} – ${e.day} ${monthsShort[e.month]}`;
+  }
+
   if (startStr === endStr || !endStr) {
     return `${s.day} ${monthsShort[s.month]} ${s.year}`;
   }
@@ -68,6 +79,37 @@ function formatDateRange(startStr, endStr, lang) {
     return `${s.day}–${e.day} ${monthsShort[s.month]} ${s.year}`;
   }
   return `${s.day} ${monthsShort[s.month]} ${s.year} – ${e.day} ${monthsShort[e.month]} ${e.year}`;
+}
+
+function holidayMatchesYmd(h, ymd) {
+  if (!h?.start_date || !h?.end_date) return false;
+  if (!h.is_recurring) {
+    return h.start_date <= ymd && h.end_date >= ymd;
+  }
+  const sMd = h.start_date.slice(5);
+  const eMd = h.end_date.slice(5);
+  const tMd = ymd.slice(5);
+  if (sMd <= eMd) {
+    return sMd <= tMd && tMd <= eMd;
+  }
+  return tMd >= sMd || tMd <= eMd;
+}
+
+function holidayOverlapsMonth(h, year, monthIndex) {
+  if (!h?.start_date || !h?.end_date) return false;
+  const monthStart = toYmd(year, monthIndex, 1);
+  const monthEnd = toYmd(year, monthIndex, new Date(year, monthIndex + 1, 0).getDate());
+  if (!h.is_recurring) {
+    return h.start_date <= monthEnd && h.end_date >= monthStart;
+  }
+  const mStartMd = monthStart.slice(5);
+  const mEndMd = monthEnd.slice(5);
+  const sMd = h.start_date.slice(5);
+  const eMd = h.end_date.slice(5);
+  if (sMd <= eMd) {
+    return sMd <= mEndMd && eMd >= mStartMd;
+  }
+  return mEndMd >= sMd || mStartMd <= eMd;
 }
 
 export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, onRefresh }) {
@@ -88,7 +130,12 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
   const [viewMode, setViewMode] = useState('calendar'); // 'calendar' | 'year'
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [holidayForm, setHolidayForm] = useState({ start_date: '', end_date: '', name: '' });
+  const [holidayForm, setHolidayForm] = useState({
+    start_date: '',
+    end_date: '',
+    name: '',
+    is_recurring: false,
+  });
 
   // --- Month / Year Drill-Down Picker State ---
   const [pickerMode, setPickerMode] = useState('none'); // 'none' | 'month' | 'year'
@@ -231,27 +278,24 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
 
   // รายการวันหยุดที่ทับซ้อนกับเดือนที่กำลังเปิดดู
   const monthHolidays = useMemo(() => {
-    const monthStart = toYmd(viewYear, viewMonth, 1);
-    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-    const monthEnd = toYmd(viewYear, viewMonth, daysInMonth);
     return holidays
-      .filter(h => h.start_date <= monthEnd && h.end_date >= monthStart)
-      .sort((a, b) => a.start_date.localeCompare(b.start_date));
+      .filter(h => holidayOverlapsMonth(h, viewYear, viewMonth))
+      .sort((a, b) => a.start_date.slice(5).localeCompare(b.start_date.slice(5)));
   }, [holidays, viewYear, viewMonth]);
 
   // รายการวันหยุดทั้งหมดของปีที่เลือก (จัดกลุ่มตามเดือนสำหรับมุมมอง "รายการทั้งปี")
   const yearHolidaysByMonth = useMemo(() => {
     const yearStart = `${viewYear}-01-01`;
     const yearEnd = `${viewYear}-12-31`;
-    const inYear = holidays.filter(h => h.start_date <= yearEnd && h.end_date >= yearStart);
+    const inYear = holidays.filter(
+      h => h.is_recurring || (h.start_date <= yearEnd && h.end_date >= yearStart)
+    );
 
     const groups = [];
     for (let m = 0; m < 12; m++) {
-      const mStart = toYmd(viewYear, m, 1);
-      const mEnd = toYmd(viewYear, m, new Date(viewYear, m + 1, 0).getDate());
       const items = inYear
-        .filter(h => h.start_date <= mEnd && h.end_date >= mStart)
-        .sort((a, b) => a.start_date.localeCompare(b.start_date));
+        .filter(h => holidayOverlapsMonth(h, viewYear, m))
+        .sort((a, b) => a.start_date.slice(5).localeCompare(b.start_date.slice(5)));
       if (items.length > 0) {
         groups.push({ monthIndex: m, items });
       }
@@ -270,7 +314,7 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
     }
     for (let day = 1; day <= daysInMonth; day++) {
       const ymd = toYmd(viewYear, viewMonth, day);
-      const matched = monthHolidays.filter(h => h.start_date <= ymd && h.end_date >= ymd);
+      const matched = monthHolidays.filter(h => holidayMatchesYmd(h, ymd));
       cells.push({ day, ymd, holidays: matched });
     }
     while (cells.length < 42) {
@@ -359,6 +403,7 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
           start_date: holidayForm.start_date,
           end_date: endDate,
           name: holidayForm.name.trim(),
+          is_recurring: holidayForm.is_recurring,
         }),
       });
       if (!res.ok) {
@@ -370,7 +415,7 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
         setViewYear(addedStart.year);
         setViewMonth(addedStart.month);
       }
-      setHolidayForm({ start_date: '', end_date: '', name: '' });
+      setHolidayForm({ start_date: '', end_date: '', name: '', is_recurring: false });
       await onRefresh?.();
       showToast(t('toast.holidayAdded'), 'success');
     } catch (error) {
@@ -647,9 +692,17 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
                             <p className="text-xs sm:text-sm font-medium text-slate-800 wrap-break-words leading-snug">
                               {getHolidayLabel(h, lang)}
                             </p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              {formatDateRange(h.start_date, h.end_date, lang)}
-                            </p>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              <p className="text-[11px] text-slate-500">
+                                {formatDateRange(h.start_date, h.end_date, lang, h.is_recurring)}
+                              </p>
+                              {h.is_recurring && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-600 border border-indigo-200">
+                                  <Repeat size={10} />
+                                  {t('automation.yearlyBadge')}
+                                </span>
+                              )}
+                            </div>
                           </div>
                           {isAdmin && (
                             <button
@@ -718,6 +771,38 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
                       </div>
                     </div>
 
+                    {/* Repeat Toggle: ไม่ซ้ำ / ซ้ำทุกปี */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                        <Repeat size={13} className="text-slate-400" />
+                        {t('automation.repeatLabel')}
+                      </span>
+                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setHolidayForm(prev => ({ ...prev, is_recurring: false }))}
+                          className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                            !holidayForm.is_recurring
+                              ? 'bg-slate-800 text-white'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          {t('automation.repeatNone')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHolidayForm(prev => ({ ...prev, is_recurring: true }))}
+                          className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                            holidayForm.is_recurring
+                              ? 'bg-indigo-600 text-white'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          {t('automation.repeatYearly')}
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="flex gap-2">
                       <input
                         type="text"
@@ -783,9 +868,17 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
                                 <p className="text-xs sm:text-sm font-medium text-slate-800 wrap-break-words leading-snug">
                                   {getHolidayLabel(h, lang)}
                                 </p>
-                                <p className="text-[11px] text-slate-500 mt-0.5">
-                                  {formatDateRange(h.start_date, h.end_date, lang)}
-                                </p>
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                    <p className="text-[11px] text-slate-500">
+                                        {formatDateRange(h.start_date, h.end_date, lang, h.is_recurring)}
+                                    </p>
+                                    {h.is_recurring && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-600 border border-indigo-200">
+                                        <Repeat size={10} />
+                                        {t('automation.yearlyBadge')}
+                                        </span>
+                                    )}
+                                </div>
                               </div>
                               {isAdmin && (
                                 <button
