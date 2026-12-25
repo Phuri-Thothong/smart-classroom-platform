@@ -24,6 +24,7 @@ class HolidayCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=150)
     name_th: Optional[str] = Field(default=None, max_length=150)
     name_en: Optional[str] = Field(default=None, max_length=150)
+    is_recurring: bool = False
     room_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("name")

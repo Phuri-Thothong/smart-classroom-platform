@@ -377,6 +377,19 @@ def _get_fresh_sensor_values(node_id: str, current_device_id: str, current_value
     return None
 
 
+def _holiday_matches_date(h: Holiday, target_date) -> bool:
+    if not h.start_date or not h.end_date:
+        return False
+    if not h.is_recurring:
+        return h.start_date <= target_date <= h.end_date
+    s_md = (h.start_date.month, h.start_date.day)
+    e_md = (h.end_date.month, h.end_date.day)
+    t_md = (target_date.month, target_date.day)
+    if s_md <= e_md:
+        return s_md <= t_md <= e_md
+    return t_md >= s_md or t_md <= e_md
+
+
 def _is_ac_protected_by_schedule(db: Session, room_id: str) -> tuple[bool, str]:
     """
     ตรวจว่าแอร์ในห้องนี้อยู่ในช่วงคุ้มครองจากตารางเรียนหรือไม่:
@@ -388,12 +401,10 @@ def _is_ac_protected_by_schedule(db: Session, room_id: str) -> tuple[bool, str]:
 
     now = datetime.now(BANGKOK_TZ)
     today = now.date()
-    is_holiday = db.query(Holiday).filter(
-        Holiday.start_date <= today,
-        Holiday.end_date >= today,
+    candidate_holidays = db.query(Holiday).filter(
         (Holiday.room_id.is_(None)) | (Holiday.room_id == room_id),
-    ).first()
-    if is_holiday:
+    ).all()
+    if any(_holiday_matches_date(h, today) for h in candidate_holidays):
         return False, ""
 
     room = db.query(Room).filter(Room.room_id == room_id).first()

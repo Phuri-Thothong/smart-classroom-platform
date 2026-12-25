@@ -186,13 +186,15 @@ def create_holiday(payload: HolidayCreate, db: Session = Depends(get_db), admin:
         name=payload.name,
         name_th=payload.name_th,
         name_en=payload.name_en,
+        is_recurring=payload.is_recurring,
         room_id=payload.room_id,
     )
     db.add(row)
+    repeat_note = " [Yearly]" if payload.is_recurring else ""
     db.add(SystemLog(
         source="MANUAL",
         log_type="INFO",
-        message=f"Admin '{admin.username}' added holiday '{payload.name}' ({payload.start_date} to {payload.end_date})",
+        message=f"Admin '{admin.username}' added holiday '{payload.name}' ({payload.start_date} to {payload.end_date}){repeat_note}",
     ))
     db.commit()
     db.refresh(row)

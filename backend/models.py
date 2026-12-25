@@ -19,6 +19,7 @@ class Holiday(Base):
     name = Column(String, nullable=False)
     name_th = Column(String, nullable=True)
     name_en = Column(String, nullable=True)
+    is_recurring = Column(Boolean, default=False, nullable=False)
     room_id = Column(String, ForeignKey("rooms.room_id", ondelete="CASCADE"), nullable=True)  # NULL = ทุกห้อง
 
 class Gateway(Base):

@@ -218,15 +218,27 @@ def _is_room_currently_occupied(db: Session, room_id: str) -> bool:
     return False
 
 
+def _holiday_matches_date(h: Holiday, target_date) -> bool:
+    if not h.start_date or not h.end_date:
+        return False
+    if not h.is_recurring:
+        return h.start_date <= target_date <= h.end_date
+    s_md = (h.start_date.month, h.start_date.day)
+    e_md = (h.end_date.month, h.end_date.day)
+    t_md = (target_date.month, target_date.day)
+    if s_md <= e_md:
+        return s_md <= t_md <= e_md
+    # รองรับช่วงวันหยุดข้ามปี เช่น 29 ธ.ค. – 2 ม.ค.
+    return t_md >= s_md or t_md <= e_md
+
+
 def check_schedules_and_trigger():
     db = SessionLocal()
     try:
         now = datetime.now(BANGKOK_TZ)
         today = now.date()
-        todays_holidays = db.query(Holiday).filter(
-            Holiday.start_date <= today,
-            Holiday.end_date >= today,
-        ).all()
+        all_holidays = db.query(Holiday).all()
+        todays_holidays = [h for h in all_holidays if _holiday_matches_date(h, today)]
         if any(h.room_id is None for h in todays_holidays):
             return
         holiday_rooms = {h.room_id for h in todays_holidays if h.room_id}
@@ -410,6 +422,10 @@ def ensure_schema_migrations():
                 if "name_en" not in holiday_cols:
                     conn.execute(text("ALTER TABLE holidays ADD COLUMN name_en VARCHAR"))
                     print("[DB] Migrated holidays: added 'name_en' column")
+                if "is_recurring" not in holiday_cols:
+                    conn.execute(text("ALTER TABLE holidays ADD COLUMN is_recurring BOOLEAN DEFAULT FALSE"))
+                    conn.execute(text("UPDATE holidays SET is_recurring = FALSE WHERE is_recurring IS NULL"))
+                    print("[DB] Migrated holidays: added 'is_recurring' column")
     except Exception as e:
         print(f"[DB Migration Warning] {e}")
 
