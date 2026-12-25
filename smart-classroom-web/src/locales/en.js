@@ -319,7 +319,21 @@ export default {
     noHolidays: 'No holidays configured', 
     pauseSchedule: 'Pause Schedule', 
     resumeSchedule: 'Resume Schedule', 
-    schedulePausedBanner: 'Schedule for room {{room}} is currently paused (timetable triggers are suspended)'
+    schedulePausedBanner: 'Schedule for room {{room}} is currently paused (timetable triggers are suspended)',
+    viewCalendar: 'Calendar',
+    viewYearList: 'Full Year',
+    todayBtn: 'Today',
+    yearLabel: 'Year',
+    monthHolidaysTitle: 'Holidays This Month',
+    noHolidaysInMonth: 'No holidays in this month',
+    noHolidaysInYear: 'No holidays configured for {{year}}',
+    addHolidayTitle: 'Add Holiday / Academic Break',
+    clickCalendarHint: 'Click dates on the calendar to pick a single day or date range',
+    clearDates: 'Clear',
+    legendToday: 'Today',
+    legendHoliday: 'Holiday',
+    legendSelected: 'Selected',
+    syncYearCount: '{{count}} in {{year}}',
   },
   users: {
     title: 'User Management',
@@ -697,6 +711,8 @@ export default {
     holidayAdded: 'Holiday added', 
     holidayDeleted: 'Holiday removed', 
     holidaysSynced: 'Imported {{count}} Thailand public holidays for {{year}}', 
-    holidayError: 'Holiday error: {{error}}'
+    holidayError: 'Holiday error: {{error}}',
+    holidaysSyncedUpdated: 'Synced {{year}} Thailand holidays (added: {{added}}, updated: {{updated}})',
+    holidaysAlreadyUpToDate: 'Thailand holidays for {{year}} are already up to date',
   },
 };

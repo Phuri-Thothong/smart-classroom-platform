@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Calendar, Trash2, Edit3, X, AlertCircle, Clock, Wind, Save, CalendarOff, PauseCircle, PlayCircle, Download } from 'lucide-react';
+import { Calendar, Trash2, Edit3, X, AlertCircle, Clock, Wind, Save, CalendarOff, PauseCircle, PlayCircle } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
+import HolidayCalendarModal from './HolidayCalendarModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -111,8 +112,6 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
   // --- Holiday Calendar State ---
   const [holidays, setHolidays] = useState([]);
   const [isHolidayModalOpen, setIsHolidayModalOpen] = useState(false);
-  const [isSyncingHolidays, setIsSyncingHolidays] = useState(false);
-  const [holidayForm, setHolidayForm] = useState({ start_date: '', end_date: '', name: '' });
 
   const fetchHolidays = async () => {
     try {
@@ -136,61 +135,6 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       .catch(() => {});
     return () => { isMounted = false; };
   }, [refreshTrigger]);
-
-  const handleAddHoliday = async (e) => {
-    e.preventDefault();
-    if (!isAdmin || !holidayForm.start_date || !holidayForm.name.trim()) return;
-    const endDate = holidayForm.end_date || holidayForm.start_date;
-    try {
-      const res = await authFetch('/holidays', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          start_date: holidayForm.start_date,
-          end_date: endDate,
-          name: holidayForm.name.trim(),
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || 'Failed to add holiday');
-      }
-      setHolidayForm({ start_date: '', end_date: '', name: '' });
-      fetchHolidays();
-      showToast(t('toast.holidayAdded'), 'success');
-    } catch (error) {
-      showToast(t('toast.holidayError', { error: error.message }), 'error');
-    }
-  };
-
-  const handleDeleteHoliday = async (id) => {
-    if (!isAdmin) return;
-    try {
-      const res = await authFetch(`/holidays/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete holiday');
-      fetchHolidays();
-      showToast(t('toast.holidayDeleted'), 'success');
-    } catch (error) {
-      showToast(t('toast.holidayError', { error: error.message }), 'error');
-    }
-  };
-
-  const handleSyncThaiHolidays = async () => {
-    if (!isAdmin || isSyncingHolidays) return;
-    setIsSyncingHolidays(true);
-    try {
-      const year = new Date().getFullYear();
-      const res = await authFetch(`/holidays/sync-th?year=${year}`, { method: 'POST' });
-      if (!res.ok) throw new Error('Failed to sync Thai holidays');
-      const data = await res.json();
-      fetchHolidays();
-      showToast(t('toast.holidaysSynced', { count: data.added, year: data.year }), 'success');
-    } catch (error) {
-      showToast(t('toast.holidayError', { error: error.message }), 'error');
-    } finally {
-      setIsSyncingHolidays(false);
-    }
-  };
 
   const fetchSchedules = async () => {
     try {
@@ -337,115 +281,12 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
       )}
 
       {isHolidayModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg flex flex-col max-h-[90dvh] overflow-hidden">
-            <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-slate-50 shrink-0">
-              <div className="flex items-center gap-2">
-                <CalendarOff size={18} className="text-rose-500" />
-                <h3 className="text-base font-semibold text-slate-800">{t('automation.holidaysTitle')}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsHolidayModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-600"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 overflow-y-auto flex-1 custom-scrollbar">
-              {isAdmin && (
-                <>
-                  <div className="flex items-center justify-between gap-2 p-3 rounded-lg bg-indigo-50/70 border border-indigo-200/80">
-                    <p className="text-xs text-indigo-800">{t('automation.syncThaiHint')}</p>
-                    <button
-                      type="button"
-                      onClick={handleSyncThaiHolidays}
-                      disabled={isSyncingHolidays}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shrink-0 disabled:opacity-50"
-                    >
-                      <Download size={13} />
-                      {isSyncingHolidays ? t('common.saving') : t('automation.syncThaiBtn')}
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleAddHoliday} className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.holidayStart')}</label>
-                        <input
-                          type="date"
-                          required
-                          value={holidayForm.start_date}
-                          onChange={e => setHolidayForm(prev => ({
-                            ...prev,
-                            start_date: e.target.value,
-                            end_date: prev.end_date && prev.end_date >= e.target.value ? prev.end_date : e.target.value,
-                          }))}
-                          className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-sm bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-slate-500 mb-1">{t('automation.holidayEnd')}</label>
-                        <input
-                          type="date"
-                          required
-                          min={holidayForm.start_date}
-                          value={holidayForm.end_date}
-                          onChange={e => setHolidayForm(prev => ({ ...prev, end_date: e.target.value }))}
-                          className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-sm bg-white"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        required
-                        placeholder={t('automation.holidayNamePlaceholder')}
-                        value={holidayForm.name}
-                        onChange={e => setHolidayForm(prev => ({ ...prev, name: e.target.value }))}
-                        className="flex-1 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white"
-                      />
-                      <button
-                        type="submit"
-                        className="px-4 py-1.5 rounded-md text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-                      >
-                        {t('common.add')}
-                      </button>
-                    </div>
-                  </form>
-                </>
-              )}
-
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
-                {holidays.length === 0 ? (
-                  <p className="text-center py-6 text-sm text-slate-400">{t('automation.noHolidays')}</p>
-                ) : (
-                  holidays.map(h => (
-                    <div key={h.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-white hover:bg-slate-50">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-800 truncate">{h.name}</p>
-                        <p className="text-xs text-slate-400 font-mono">
-                          {h.start_date === h.end_date ? h.start_date : `${h.start_date} → ${h.end_date}`}
-                        </p>
-                      </div>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteHoliday(h.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md shrink-0"
-                          title={t('common.delete')}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <HolidayCalendarModal
+          holidays={holidays}
+          isAdmin={isAdmin}
+          onClose={() => setIsHolidayModalOpen(false)}
+          onRefresh={fetchHolidays}
+        />
       )}
 
       {isAdmin && editScheduleData && (

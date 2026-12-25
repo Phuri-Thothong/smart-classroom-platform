@@ -319,7 +319,21 @@ export default {
     noHolidays: 'ยังไม่มีรายการวันหยุด', 
     pauseSchedule: 'พักตารางเรียน', 
     resumeSchedule: 'เปิดตารางเรียน', 
-    schedulePausedBanner: 'ตารางเรียนห้อง {{room}} กำลังถูกพักชั่วคราว (ระบบจะไม่สั่งเปิด-ปิดไฟและแอร์ตามคาบเรียน)'
+    schedulePausedBanner: 'ตารางเรียนห้อง {{room}} กำลังถูกพักชั่วคราว (ระบบจะไม่สั่งเปิด-ปิดไฟและแอร์ตามคาบเรียน)',
+    viewCalendar: 'ปฏิทินรายเดือน',
+    viewYearList: 'รายการทั้งปี',
+    todayBtn: 'วันนี้',
+    yearLabel: 'ปี ค.ศ.',
+    monthHolidaysTitle: 'วันหยุดในเดือนนี้',
+    noHolidaysInMonth: 'ไม่มีวันหยุดในเดือนนี้',
+    noHolidaysInYear: 'ยังไม่มีรายการวันหยุดในปี {{year}}',
+    addHolidayTitle: 'เพิ่มวันหยุด / ช่วงปิดภาคเรียน',
+    clickCalendarHint: 'คลิกวันที่บนปฏิทินเพื่อเลือกวันเริ่มและวันสิ้นสุดได้ทันที',
+    clearDates: 'ล้างวันที่',
+    legendToday: 'วันนี้',
+    legendHoliday: 'วันหยุด',
+    legendSelected: 'ช่วงที่เลือก',
+    syncYearCount: '{{count}} รายการในปี {{year}}',
   },
   users: {
     title: 'จัดการผู้ใช้งาน',
@@ -697,6 +711,8 @@ export default {
     holidayAdded: 'เพิ่มวันหยุดเรียบร้อยแล้ว', 
     holidayDeleted: 'ลบวันหยุดเรียบร้อยแล้ว', 
     holidaysSynced: 'นำเข้าวันหยุดราชการไทยปี {{year}} เพิ่ม {{count}} วันแล้ว', 
-    holidayError: 'เกิดข้อผิดพลาดในการจัดการวันหยุด: {{error}}'
+    holidayError: 'เกิดข้อผิดพลาดในการจัดการวันหยุด: {{error}}',
+    holidaysSyncedUpdated: 'ซิงก์วันหยุดราชการไทยปี {{year}} เรียบร้อย (เพิ่ม {{added}}, อัปเดต {{updated}})',
+    holidaysAlreadyUpToDate: 'วันหยุดราชการไทยปี {{year}} เป็นข้อมูลล่าสุดครบถ้วนแล้ว',
   },
 };
