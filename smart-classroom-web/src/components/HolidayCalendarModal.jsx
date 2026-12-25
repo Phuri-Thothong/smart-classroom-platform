@@ -3,6 +3,7 @@ import {
   CalendarOff,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Download,
   Trash2,
   X,
@@ -88,6 +89,125 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [holidayForm, setHolidayForm] = useState({ start_date: '', end_date: '', name: '' });
+
+  // --- Month / Year Drill-Down Picker State ---
+  const [pickerMode, setPickerMode] = useState('none'); // 'none' | 'month' | 'year'
+  const [pickerYear, setPickerYear] = useState(todayMeta.year);
+  const [yearPageStart, setYearPageStart] = useState(Math.floor((todayMeta.year - 1) / 12) * 12 + 1);
+
+  const monthsShort = lang === 'th' ? MONTHS_SHORT_TH : MONTHS_SHORT_EN;
+
+  const openMonthYearPicker = () => {
+    if (pickerMode !== 'none') {
+      setPickerMode('none');
+      return;
+    }
+    setPickerYear(viewYear);
+    setYearPageStart(Math.floor((viewYear - 1) / 12) * 12 + 1);
+    setPickerMode('month');
+  };
+
+  const handleSelectPickerMonth = (monthIdx) => {
+    setViewYear(pickerYear);
+    setViewMonth(monthIdx);
+    setPickerMode('none');
+  };
+
+  const handleSelectPickerYear = (year) => {
+    setPickerYear(year);
+    setPickerMode('month');
+  };
+
+  const renderPickerContent = () => (
+    <div className="flex flex-col flex-1 justify-center">
+      {/* Picker Header */}
+      <div className="flex items-center justify-between mb-4">
+        <button
+          type="button"
+          onClick={() => {
+            if (pickerMode === 'month') setPickerYear(y => Math.max(2020, y - 1));
+            else setYearPageStart(s => Math.max(2020, s - 12));
+          }}
+          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
+        >
+          <ChevronLeft size={18} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (pickerMode === 'month') {
+              setYearPageStart(Math.floor((pickerYear - 1) / 12) * 12 + 1);
+              setPickerMode('year');
+            } else {
+              setPickerMode('month');
+            }
+          }}
+          className="px-3 py-1 rounded-lg text-sm sm:text-base font-bold text-slate-800 underline underline-offset-4 decoration-slate-300 hover:bg-slate-100 transition-colors"
+        >
+          {pickerMode === 'month'
+            ? pickerYear
+            : `${yearPageStart} - ${yearPageStart + 11}`}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (pickerMode === 'month') setPickerYear(y => Math.min(2100, y + 1));
+            else setYearPageStart(s => Math.min(2089, s + 12));
+          }}
+          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+
+      {/* Picker 3x4 Grid */}
+      {pickerMode === 'month' ? (
+        <div className="grid grid-cols-3 gap-2.5">
+          {monthsShort.map((label, idx) => {
+            const isActive = pickerYear === viewYear && idx === viewMonth;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => handleSelectPickerMonth(idx)}
+                className={`py-2.5 px-3 rounded-full text-sm font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-2.5">
+          {Array.from({ length: 12 }, (_, i) => yearPageStart + i).map((y) => {
+            const isActive = y === viewYear;
+            const isOutOfRange = y < 2020 || y > 2100;
+            return (
+              <button
+                key={y}
+                type="button"
+                disabled={isOutOfRange}
+                onClick={() => handleSelectPickerYear(y)}
+                className={`py-2.5 px-3 rounded-full text-sm font-semibold transition-colors disabled:opacity-30 ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                }`}
+              >
+                {y}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   const yearOptions = useMemo(() => {
     const set = new Set([
@@ -180,6 +300,7 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
   const handleJumpToday = () => {
     setViewYear(todayMeta.year);
     setViewMonth(todayMeta.month);
+    setPickerMode('none');
   };
 
   const handleCalendarDayClick = (ymd) => {
@@ -391,9 +512,17 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
                       </button>
                     </div>
 
-                    <h4 className="text-sm sm:text-base font-bold text-slate-800">
-                      {monthNames[viewMonth]} {viewYear}
-                    </h4>
+                    <button
+                      type="button"
+                      onClick={openMonthYearPicker}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm sm:text-base font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                    >
+                      <span>{monthNames[viewMonth]} {viewYear}</span>
+                      <ChevronDown
+                        size={16}
+                        className={`text-slate-400 transition-transform ${pickerMode !== 'none' ? 'rotate-180' : ''}`}
+                      />
+                    </button>
 
                     <button
                       type="button"
@@ -404,60 +533,71 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
                     </button>
                   </div>
 
+                  {/* PC Inline Month/Year Picker */}
+                  {pickerMode !== 'none' && (
+                    <div className="hidden lg:flex flex-col flex-1 py-2">
+                      {renderPickerContent()}
+                    </div>
+                  )}
+
                   {/* Weekday Header */}
-                  <div className="grid grid-cols-7 gap-1 mb-1.5">
-                    {weekdays.map((dayLabel, idx) => (
-                      <div
-                        key={dayLabel}
-                        className={`text-center text-[11px] font-semibold py-1 ${
-                          idx === 0 || idx === 6 ? 'text-rose-500' : 'text-slate-400'
-                        }`}
-                      >
-                        {dayLabel}
-                      </div>
-                    ))}
+                  <div className={pickerMode !== 'none' ? 'lg:hidden' : ''}>
+                    <div className="grid grid-cols-7 gap-1 mb-1.5">
+                        {weekdays.map((dayLabel, idx) => (
+                        <div
+                            key={dayLabel}
+                            className={`text-center text-[11px] font-semibold py-1 ${
+                            idx === 0 || idx === 6 ? 'text-rose-500' : 'text-slate-400'
+                            }`}
+                        >
+                            {dayLabel}
+                        </div>
+                        ))}
+                    </div>
                   </div>
 
                   {/* Days Grid */}
-                  <div className="grid grid-cols-7 gap-1">
-                    {calendarCells.map((cell, idx) => {
-                      if (!cell) {
-                        return <div key={`empty-${idx}`} className="h-11 sm:h-12" />;
-                      }
+                  <div className={pickerMode !== 'none' ? 'lg:hidden' : ''}>
+                    <div className="grid grid-cols-7 gap-1">
+                        {calendarCells.map((cell, idx) => {
+                        if (!cell) {
+                            return <div key={`empty-${idx}`} className="h-11 sm:h-12" />;
+                        }
 
-                      const isToday = cell.ymd === todayMeta.ymd;
-                      const isHoliday = cell.holidays.length > 0;
-                      const isSelected = Boolean(
-                        holidayForm.start_date &&
-                        cell.ymd >= holidayForm.start_date &&
-                        cell.ymd <= (holidayForm.end_date || holidayForm.start_date)
-                      );
-                      const tooltip = cell.holidays.map(h => getHolidayLabel(h, lang)).join('\n');
+                        const isToday = cell.ymd === todayMeta.ymd;
+                        const isHoliday = cell.holidays.length > 0;
+                        const isSelected = Boolean(
+                            holidayForm.start_date &&
+                            cell.ymd >= holidayForm.start_date &&
+                            cell.ymd <= (holidayForm.end_date || holidayForm.start_date)
+                        );
+                        const tooltip = cell.holidays.map(h => getHolidayLabel(h, lang)).join('\n');
 
-                      let cellStyle = 'bg-white border-slate-100 text-slate-700 hover:bg-slate-50';
-                      if (isSelected) {
-                        cellStyle = 'bg-emerald-50 border-emerald-400 text-emerald-800 font-semibold';
-                      } else if (isHoliday) {
-                        cellStyle = 'bg-rose-50 border-rose-200 text-rose-700 font-semibold hover:bg-rose-100/80';
-                      }
+                        let cellStyle = 'bg-white border-slate-100 text-slate-700 hover:bg-slate-50';
+                        if (isSelected) {
+                            cellStyle = 'bg-emerald-50 border-emerald-400 text-emerald-800 font-semibold';
+                        } else if (isHoliday) {
+                            cellStyle = 'bg-rose-50 border-rose-200 text-rose-700 font-semibold hover:bg-rose-100/80';
+                        }
 
-                      return (
-                        <button
-                          key={cell.ymd}
-                          type="button"
-                          onClick={() => handleCalendarDayClick(cell.ymd)}
-                          title={tooltip || cell.ymd}
-                          className={`h-11 sm:h-12 rounded-lg border flex flex-col items-center justify-center relative transition-colors ${cellStyle} ${
-                            isToday ? 'ring-2 ring-blue-500 ring-offset-1' : ''
-                          } ${isAdmin ? 'cursor-pointer' : 'cursor-default'}`}
-                        >
-                          <span className="text-xs sm:text-sm leading-none">{cell.day}</span>
-                          {isHoliday && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1" />
-                          )}
-                        </button>
-                      );
-                    })}
+                        return (
+                            <button
+                            key={cell.ymd}
+                            type="button"
+                            onClick={() => handleCalendarDayClick(cell.ymd)}
+                            title={tooltip || cell.ymd}
+                            className={`h-11 sm:h-12 rounded-lg border flex flex-col items-center justify-center relative transition-colors ${cellStyle} ${
+                                isToday ? 'ring-2 ring-blue-500 ring-offset-1' : ''
+                            } ${isAdmin ? 'cursor-pointer' : 'cursor-default'}`}
+                            >
+                            <span className="text-xs sm:text-sm leading-none">{cell.day}</span>
+                            {isHoliday && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1" />
+                            )}
+                            </button>
+                        );
+                        })}
+                    </div>
                   </div>
 
                   {/* Legend */}
@@ -669,6 +809,21 @@ export default function HolidayCalendarModal({ holidays = [], isAdmin, onClose, 
           )}
         </div>
       </div>
+      {/* Mobile Bottom Sheet Month/Year Picker (< lg) */}
+      {pickerMode !== 'none' && (
+        <div
+          onClick={() => setPickerMode('none')}
+          className="fixed inset-0 z-60 bg-slate-900/40 flex items-end lg:hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full bg-white rounded-t-2xl shadow-2xl px-5 pt-4 pb-6"
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-4" />
+            {renderPickerContent()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
