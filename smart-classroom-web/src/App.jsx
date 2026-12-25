@@ -63,6 +63,16 @@ export default function App() {
       .catch(err => console.error("Rooms Fetch Error:", err.message));
   }, []);
 
+  const handleRoomUpdated = useCallback((updatedRoom) => {
+    if (updatedRoom?.room_id) {
+      setRoomsList(prev =>
+        prev.map(r => (r.room_id === updatedRoom.room_id ? { ...r, ...updatedRoom } : r))
+      );
+    } else {
+      fetchRooms();
+    }
+  }, [fetchRooms]);
+
   const fetchGateways = useCallback(() => {
     authFetch('/gateways/status')
       .then(res => (res.ok ? res.json() : null))
@@ -459,6 +469,7 @@ export default function App() {
                   roomsList={roomsList}
                   onAddClick={() => setIsAddClassOpen(true)}
                   refreshTrigger={scheduleRefreshCount}
+                  onRoomUpdated={handleRoomUpdated}
                 />
                 <RuleManager devices={devices} />
               </div>

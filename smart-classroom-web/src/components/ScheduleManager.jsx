@@ -15,7 +15,7 @@ const PALETTE = [
   "bg-orange-400", "bg-cyan-500", "bg-pink-400", "bg-blue-400"
 ];
 
-export default function ScheduleManager({ roomsList = [], onAddClick, refreshTrigger }) {
+export default function ScheduleManager({ roomsList = [], onAddClick, refreshTrigger, onRoomUpdated }) {
   const { showToast } = useToast();
   const { isAdmin } = useAuth();
   const { t } = useLanguage();
@@ -66,8 +66,10 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || 'Failed to update pre-cool setting');
       }
+      const updatedRoom = await res.json().catch(() => null);
       setRoomPreCoolOverrides(prev => ({ ...prev, [activeRoom]: clamped }));
       setPreCoolDraft({ roomId: '', value: null });
+      onRoomUpdated?.(updatedRoom);
       showToast(t('toast.preCoolUpdated', { room: activeRoom, min: clamped }), 'success');
     } catch (error) {
       showToast(t('toast.preCoolUpdateError', { error: error.message }), 'error');
@@ -95,7 +97,9 @@ export default function ScheduleManager({ roomsList = [], onAddClick, refreshTri
         body: JSON.stringify({ schedule_enabled: nextEnabled }),
       });
       if (!res.ok) throw new Error('Failed to toggle room schedule');
+      const updatedRoom = await res.json().catch(() => null);
       setRoomEnabledOverrides(prev => ({ ...prev, [activeRoom]: nextEnabled }));
+      onRoomUpdated?.(updatedRoom);
       showToast(
         nextEnabled
           ? t('toast.scheduleResumed', { room: activeRoom })
