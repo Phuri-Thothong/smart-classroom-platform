@@ -55,6 +55,15 @@ def update_room(
             message=f"Admin '{admin.username}' set pre-cool time for room {room_id} to {payload.pre_cool_minutes} min",
         ))
 
+    if payload.schedule_enabled is not None:
+        room.schedule_enabled = payload.schedule_enabled
+        state_text = "RESUMED" if payload.schedule_enabled else "PAUSED"
+        db.add(SystemLog(
+            source="MANUAL",
+            log_type="INFO",
+            message=f"Admin '{admin.username}' {state_text} class schedule for room {room_id}",
+        ))
+
     db.commit()
     db.refresh(room)
     return room

@@ -1,7 +1,7 @@
 import re
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, Dict, List, Literal
-from datetime import datetime
+from datetime import datetime, date
 
 MD5_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
 
@@ -15,7 +15,31 @@ class RoomCreate(BaseModel):
 class RoomUpdate(BaseModel):
     room_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     pre_cool_minutes: Optional[int] = Field(default=None, ge=0, le=60)
+    schedule_enabled: Optional[bool] = None
 
+
+class HolidayCreate(BaseModel):
+    start_date: date
+    end_date: date
+    name: str = Field(..., min_length=1, max_length=150)
+    room_id: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("name")
+    @classmethod
+    def clean_holiday_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Holiday name cannot be empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_date_range(self):
+        if self.end_date < self.start_date:
+            raise ValueError("End date must be on or after start date")
+        if self.room_id is not None:
+            self.room_id = self.room_id.strip() or None
+        return self
+    
 
 # ==========================================
 # GATEWAY MANAGEMENT SCHEMAS

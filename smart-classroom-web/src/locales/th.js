@@ -340,6 +340,17 @@ export default {
     createUser: 'สร้างบัญชี',
     protectedTag: 'ป้องกันการแก้ไข',
     protectedDevAccount: 'บัญชี Developer ถูกกำหนดจากฝั่งเซิร์ฟเวอร์โดยตรง ผู้ดูแลระบบไม่สามารถแก้ไขหรือลบได้',
+    holidaysBtn: 'วันหยุด', 
+    holidaysTitle: 'ปฏิทินวันหยุดและช่วงปิดภาคเรียน', 
+    syncThaiHint: 'นำเข้าวันหยุดราชการไทยประจำปีนี้อัตโนมัติ (สามารถลบรายวันได้)', 
+    syncThaiBtn: 'ดึงวันหยุดไทย', 
+    holidayStart: 'วันเริ่มต้น', 
+    holidayEnd: 'วันสิ้นสุด', 
+    holidayNamePlaceholder: 'ระบุชื่อวันหยุดหรือช่วงปิดเทอม', 
+    noHolidays: 'ยังไม่มีรายการวันหยุด', 
+    pauseSchedule: 'พักตารางเรียน', 
+    resumeSchedule: 'เปิดตารางเรียน', 
+    schedulePausedBanner: 'ตารางเรียนห้อง {{room}} กำลังถูกพักชั่วคราว (ระบบจะไม่สั่งเปิด-ปิดไฟและแอร์ตามคาบเรียน)'
   },
   firmware: {
     title: 'คลังเฟิร์มแวร์ (Firmware Registry)',
@@ -679,5 +690,12 @@ export default {
     nodeRebootError: 'ไม่สามารถสั่งรีบูตอุปกรณ์ได้: {{error}}',
     preCoolUpdated: 'บันทึกเวลาเปิดแอร์ล่วงหน้าห้อง {{room}} เป็น {{min}} นาทีแล้ว',
     preCoolUpdateError: 'ไม่สามารถบันทึกเวลาเปิดแอร์ล่วงหน้าได้: {{error}}',
+    schedulePaused: 'พักตารางเรียนห้อง {{room}} ชั่วคราวแล้ว', 
+    scheduleResumed: 'เปิดใช้งานตารางเรียนห้อง {{room}} แล้ว', 
+    scheduleToggleError: 'ไม่สามารถเปลี่ยนสถานะตารางเรียนได้: {{error}}', 
+    holidayAdded: 'เพิ่มวันหยุดเรียบร้อยแล้ว', 
+    holidayDeleted: 'ลบวันหยุดเรียบร้อยแล้ว', 
+    holidaysSynced: 'นำเข้าวันหยุดราชการไทยปี {{year}} เพิ่ม {{count}} วันแล้ว', 
+    holidayError: 'เกิดข้อผิดพลาดในการจัดการวันหยุด: {{error}}'
   },
 };

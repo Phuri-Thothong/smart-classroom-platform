@@ -14,7 +14,7 @@ import uvicorn
 
 # --- Import Database Tools & Services ---
 from database import engine, Base, SessionLocal, get_db
-from models import Gateway, Node, Room, Telemetry, AutomationRule, ClassSchedule, SystemLog, User, FirmwareRelease
+from models import Gateway, Node, Room, Telemetry, AutomationRule, ClassSchedule, Holiday, SystemLog, User, FirmwareRelease
 from auth import hash_password, get_current_user
 import mqtt_shared
 import time
@@ -222,6 +222,14 @@ def check_schedules_and_trigger():
     db = SessionLocal()
     try:
         now = datetime.now(BANGKOK_TZ)
+        today = now.date()
+        todays_holidays = db.query(Holiday).filter(
+            Holiday.start_date <= today,
+            Holiday.end_date >= today,
+        ).all()
+        if any(h.room_id is None for h in todays_holidays):
+            return
+        holiday_rooms = {h.room_id for h in todays_holidays if h.room_id}
         current_day = (now.isoweekday() % 7) + 1
         current_time = now.time()
         current_secs = current_time.hour * 3600 + current_time.minute * 60 + current_time.second
@@ -235,6 +243,10 @@ def check_schedules_and_trigger():
             r.room_id: (r.pre_cool_minutes if r.pre_cool_minutes is not None else PRE_COOL_MINUTES)
             for r in rooms
         }
+        room_enabled_map = {
+            r.room_id: (True if r.schedule_enabled is None else bool(r.schedule_enabled))
+            for r in rooms
+        }
 
         # จัดกลุ่มคาบเรียนตามห้องเพื่อตรวจจับคาบเรียนติดกัน (Back-to-Back)
         classes_by_room = {}
@@ -242,6 +254,8 @@ def check_schedules_and_trigger():
             classes_by_room.setdefault(c.room_id, []).append(c)
 
         for cls in todays_classes:
+            if cls.room_id in holiday_rooms or not room_enabled_map.get(cls.room_id, True):
+                continue
             pre_cool_min = max(0, int(room_precool_map.get(cls.room_id, PRE_COOL_MINUTES)))
             start_secs = cls.start_time.hour * 3600 + cls.start_time.minute * 60 + cls.start_time.second
             end_secs = cls.end_time.hour * 3600 + cls.end_time.minute * 60 + cls.end_time.second
@@ -373,8 +387,8 @@ def ensure_schema_migrations():
 
         if "rooms" in table_names:
             room_cols = {col["name"] for col in inspector.get_columns("rooms")}
-            if "pre_cool_minutes" not in room_cols:
-                with engine.begin() as conn:
+            with engine.begin() as conn:
+                if "pre_cool_minutes" not in room_cols:
                     conn.execute(
                         text(f"ALTER TABLE rooms ADD COLUMN pre_cool_minutes INTEGER DEFAULT {PRE_COOL_MINUTES}")
                     )
@@ -382,7 +396,11 @@ def ensure_schema_migrations():
                         text("UPDATE rooms SET pre_cool_minutes = :val WHERE pre_cool_minutes IS NULL"),
                         {"val": PRE_COOL_MINUTES},
                     )
-                print(f"[DB] Migrated rooms: added 'pre_cool_minutes' column (default={PRE_COOL_MINUTES})")
+                    print(f"[DB] Migrated rooms: added 'pre_cool_minutes' column (default={PRE_COOL_MINUTES})")
+                if "schedule_enabled" not in room_cols:
+                    conn.execute(text("ALTER TABLE rooms ADD COLUMN schedule_enabled BOOLEAN DEFAULT TRUE"))
+                    conn.execute(text("UPDATE rooms SET schedule_enabled = TRUE WHERE schedule_enabled IS NULL"))
+                    print("[DB] Migrated rooms: added 'schedule_enabled' column")
     except Exception as e:
         print(f"[DB Migration Warning] {e}")
 

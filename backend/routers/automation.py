@@ -1,11 +1,14 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+import holidays as py_holidays
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
-from models import AutomationRule, ClassSchedule, User
-from schemas import RuleCreate, ScheduleCreate
+from models import AutomationRule, ClassSchedule, Holiday, SystemLog, User
+from schemas import RuleCreate, ScheduleCreate, HolidayCreate
 from auth import get_current_user, require_admin
 import mqtt_shared
+
+BANGKOK_TZ = timezone(timedelta(hours=7))
 
 router = APIRouter(prefix="", tags=["Automation"])
 
@@ -168,3 +171,80 @@ def update_schedule(schedule_id: int, schedule: ScheduleCreate, db: Session = De
     db.commit()
     db.refresh(db_sched)
     return db_sched
+
+
+@router.get("/holidays")
+def get_holidays(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return db.query(Holiday).order_by(Holiday.start_date.asc(), Holiday.id.asc()).all()
+
+
+@router.post("/holidays")
+def create_holiday(payload: HolidayCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    row = Holiday(
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        name=payload.name,
+        room_id=payload.room_id,
+    )
+    db.add(row)
+    db.add(SystemLog(
+        source="MANUAL",
+        log_type="INFO",
+        message=f"Admin '{admin.username}' added holiday '{payload.name}' ({payload.start_date} to {payload.end_date})",
+    ))
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.delete("/holidays/{holiday_id}")
+def delete_holiday(holiday_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    row = db.query(Holiday).filter(Holiday.id == holiday_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Holiday not found")
+    name = row.name
+    db.delete(row)
+    db.add(SystemLog(
+        source="MANUAL",
+        log_type="INFO",
+        message=f"Admin '{admin.username}' deleted holiday '{name}'",
+    ))
+    db.commit()
+    return {"status": "success"}
+
+
+@router.post("/holidays/sync-th")
+def sync_thai_holidays(
+    year: int = None,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    target_year = year or datetime.now(BANGKOK_TZ).year
+    if target_year < 2020 or target_year > 2100:
+        raise HTTPException(status_code=400, detail="Invalid year")
+
+    th_holidays = py_holidays.country_holidays("TH", years=target_year)
+    existing = db.query(Holiday).filter(Holiday.room_id.is_(None)).all()
+    existing_keys = {(h.start_date, h.end_date) for h in existing}
+
+    added_count = 0
+    for h_date, h_name in sorted(th_holidays.items()):
+        if (h_date, h_date) in existing_keys:
+            continue
+        db.add(Holiday(
+            start_date=h_date,
+            end_date=h_date,
+            name=str(h_name),
+            room_id=None,
+        ))
+        existing_keys.add((h_date, h_date))
+        added_count += 1
+
+    if added_count > 0:
+        db.add(SystemLog(
+            source="MANUAL",
+            log_type="INFO",
+            message=f"Admin '{admin.username}' synced {added_count} Thailand public holidays for {target_year}",
+        ))
+    db.commit()
+    return {"status": "success", "year": target_year, "added": added_count}

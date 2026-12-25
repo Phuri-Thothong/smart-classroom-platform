@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from database import SessionLocal
-from models import AutomationRule, ClassSchedule, Gateway, Node, Room, Telemetry, SystemLog
+from models import AutomationRule, ClassSchedule, Gateway, Holiday, Node, Room, Telemetry, SystemLog
 import mqtt_shared
 
 load_dotenv()
@@ -387,6 +387,18 @@ def _is_ac_protected_by_schedule(db: Session, room_id: str) -> tuple[bool, str]:
         return False, ""
 
     now = datetime.now(BANGKOK_TZ)
+    today = now.date()
+    is_holiday = db.query(Holiday).filter(
+        Holiday.start_date <= today,
+        Holiday.end_date >= today,
+        (Holiday.room_id.is_(None)) | (Holiday.room_id == room_id),
+    ).first()
+    if is_holiday:
+        return False, ""
+
+    room = db.query(Room).filter(Room.room_id == room_id).first()
+    if room and room.schedule_enabled is False:
+        return False, ""
     current_day = (now.isoweekday() % 7) + 1
     current_secs = now.hour * 3600 + now.minute * 60 + now.second
 
@@ -402,7 +414,6 @@ def _is_ac_protected_by_schedule(db: Session, room_id: str) -> tuple[bool, str]:
     if not todays_classes:
         return False, ""
 
-    room = db.query(Room).filter(Room.room_id == room_id).first()
     pre_cool_min = (
         room.pre_cool_minutes
         if (room and room.pre_cool_minutes is not None)

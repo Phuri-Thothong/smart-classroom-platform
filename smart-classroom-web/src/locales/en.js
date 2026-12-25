@@ -308,6 +308,17 @@ export default {
     minutesUnit: 'min',
     preCoolReadOnly: '{{min}} min early',
     preCoolOnTime: 'At class start',
+    holidaysBtn: 'Holidays', 
+    holidaysTitle: 'Holidays & Academic Breaks', 
+    syncThaiHint: 'Auto-import Thailand public holidays for this year (editable)', 
+    syncThaiBtn: 'Sync TH Holidays', 
+    holidayStart: 'Start Date', 
+    holidayEnd: 'End Date', 
+    holidayNamePlaceholder: 'Enter holiday or break name', 
+    noHolidays: 'No holidays configured', 
+    pauseSchedule: 'Pause Schedule', 
+    resumeSchedule: 'Resume Schedule', 
+    schedulePausedBanner: 'Schedule for room {{room}} is currently paused (timetable triggers are suspended)'
   },
   users: {
     title: 'User Management',
@@ -679,5 +690,12 @@ export default {
     nodeRebootError: 'Failed to reboot device: {{error}}',
     preCoolUpdated: 'Updated pre-cool time for room {{room}} to {{min}} min',
     preCoolUpdateError: 'Failed to update pre-cool time: {{error}}',
+    schedulePaused: 'Paused schedule for room {{room}}', 
+    scheduleResumed: 'Resumed schedule for room {{room}}', 
+    scheduleToggleError: 'Failed to update schedule state: {{error}}', 
+    holidayAdded: 'Holiday added', 
+    holidayDeleted: 'Holiday removed', 
+    holidaysSynced: 'Imported {{count}} Thailand public holidays for {{year}}', 
+    holidayError: 'Holiday error: {{error}}'
   },
 };

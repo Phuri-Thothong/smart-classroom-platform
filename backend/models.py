@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, Time, JSON, DateTime
+from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, Time, Date, JSON, DateTime
 from sqlalchemy.sql import func
 from database import Base
 
@@ -8,6 +8,16 @@ class Room(Base):
     room_id = Column(String, primary_key=True, index=True)
     room_name = Column(String, nullable=False)
     pre_cool_minutes = Column(Integer, default=15, nullable=False)
+    schedule_enabled = Column(Boolean, default=True, nullable=False)
+
+class Holiday(Base):
+    __tablename__ = "holidays"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    start_date = Column(Date, nullable=False, index=True)
+    end_date = Column(Date, nullable=False, index=True)
+    name = Column(String, nullable=False)
+    room_id = Column(String, ForeignKey("rooms.room_id", ondelete="CASCADE"), nullable=True)  # NULL = ทุกห้อง
 
 class Gateway(Base):
     __tablename__ = "gateways"
